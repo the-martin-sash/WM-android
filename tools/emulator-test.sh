@@ -42,13 +42,17 @@ core() { adb shell ps -A 2>/dev/null | grep -c -E "libusque|libawg" || true; }
 adb install -r "$APK" || exit 1
 adb shell appops set $P ACTIVATE_VPN allow
 # no system questions over the screens the test taps on
+adb shell settings put global hide_error_dialogs 1 # "Pixel Launcher isn't responding"
 adb shell pm grant $P android.permission.POST_NOTIFICATIONS 2>/dev/null
 adb shell dumpsys deviceidle whitelist +$P >/dev/null
 RU=0
 if [ "$API" -ge 33 ]; then adb shell cmd locale set-app-locales $P --user 0 --locales ru-RU; RU=1; fi
 t() { [ $RU = 1 ] && echo "$1" || echo "$2"; }
-adb shell am start -W -n $P/.MainActivity; sleep 4; shot first
+adb shell am start -W -n $P/.MainActivity; sleep 4
+adb shell dumpsys window | grep -q "Application Not Responding" && { adb shell input keyevent BACK; sleep 2; }
+shot first
 tap "$(t Подключиться Connect)"; LOGO="$xy"
+[ -n "$LOGO" ] || { say "the emulator does not show WM"; exit 1; }
 sleep 2; shot account
 wait_for SCAN 60 && { sleep 3; shot scan; }
 ok "connects on the first tap" 'wait_for ON 200'; sleep 2; shot on
