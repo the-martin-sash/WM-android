@@ -51,140 +51,22 @@ adb shell am start -W -n $P/.MainActivity; sleep 4; shot first
 tap "$(t Подключиться Connect)"; LOGO="$xy"
 sleep 2; shot account
 wait_for SCAN 60 && { sleep 3; shot scan; }
-ok "connects on the first tap" 'wait_for ON 200'; sleep 2; shot on
-T="$(trace)"; echo "$T" | grep -E '^(HTTP|ip|warp|colo|loc|[Ll]ocation)|rror|nc:'
-ok "another app's traffic goes through WARP" 'echo "$T" | grep -q "warp=on"'
-for i in $(seq 1 30); do log | grep -q "AmneziaWG account: created" && break; sleep 1; done
-ok "makes the spare account through the tunnel" 'log | grep -q "Spare account: created"'
-adb exec-out dumpsys notification --noredact | grep -A25 "pkg=$P" | grep -m2 -E "android.title|usesChrono" || true
-ok "makes the AmneziaWG account too" 'log | grep -q "AmneziaWG account: created"'
-ROOT=0
-if adb root >/dev/null 2>&1; then ROOT=1
-  adb wait-for-device; sleep 2
-  say "killing usque"; adb shell 'kill -9 $(pidof libusque.so)'
-  sleep 6
-  ok "notices the dead core" 'log | grep -q "Link lost: usque stopped"'
-  ok "connects again" 'wait_for ON 60'
-  ok "WARP again" 'trace | grep -q "warp=on"'
-fi
-if [ "$API" -ge 30 ]; then
-  say "airplane mode"; adb shell cmd connectivity airplane-mode enable
-  ok "sees the lost network" 'wait_for NONET 30'; shot nonet
-  ok "the VPN stays up and holds the apps" 'adb shell ip addr | grep -q "10.255.255.1"'
-  adb shell cmd connectivity airplane-mode disable
-  ok "connects by itself once the network is back" 'wait_for ON 90'
-  ok "WARP after the network change" 'trace | grep -q "warp=on"'
-fi
-log > "$OUT/log.txt"
-adb shell input tap $LOGO
-sleep 4; shot off
-ok "turned off" '[ -z "$(state)" ] || [ "$(state)" = OFF ]'
-ok "the VPN interface is gone" '! adb shell ip addr | grep -q "10.255.255.1"'
-ok "no core is left" '[ "$(core)" = 0 ]'
-tap "$(t Подключиться Connect)"
-ok "second connection needs no scan" 'wait_for ON 30'
-adb shell input tap $LOGO; sleep 3
-# --- the pause switch
-if [ "$API" -ge 30 ]; then
-  tap "$(t 'Пауза при обрыве' 'Pause on a lost link')"; PAUSE="$xy"; sleep 1; shot pause-off
-  adb shell input tap $LOGO; ok "connects with the pause off" 'wait_for ON 40'
-  adb shell cmd connectivity airplane-mode enable; sleep 4
-  ok "the apps wait at first" has_tun
-  sleep 10; shot direct
-  ok "after 10 s they go directly" '! has_tun'
-  adb shell input tap $PAUSE; sleep 3; shot paused-again
-  ok "the switch works during a drop" has_tun
-  adb shell cmd connectivity airplane-mode disable
-  ok "connects after it" 'wait_for ON 90'
-  ok "traffic goes through WARP after it" 'trace | grep -q "warp=on"'
-  adb shell input tap $LOGO; sleep 3
-fi
-# --- apps, chosen while connected
-UID_C="$(adb shell dumpsys package com.android.chrome | tr -d '\r' | grep -m1 -oE 'userId=[0-9]+|appId=[0-9]+' | cut -d= -f2)"
-tap "$(t Приложения Apps)"; ROW="$xy"; sleep 2; shot apps-all; adb shell input keyevent BACK; sleep 1
-if [ $ROOT = 1 ] && [ -n "$UID_C" ] && [ "$API" -ge 30 ]; then
-  say "Chrome is uid $UID_C"
-  adb shell input tap $LOGO; ok "connects before the choice of apps" 'wait_for ON 40'
-  adb shell input tap $ROW; sleep 3
-  tap "$(t 'Все, кроме выбранных' 'All except the chosen ones')"; sleep 3
-  tap "$(t 'Найти приложение' 'Find an app')"; sleep 1; adb shell input text chrome; sleep 2
-  tap Chrome; sleep 1; shot apps-except
-  adb shell input keyevent BACK; sleep 1 # the keyboard
-  adb shell input keyevent BACK; sleep 3
-  ok "stays connected" '[ "$(state)" = ON ]'
-  ok "a chosen app goes around" 'trace_as $UID_C | tee /tmp/c | grep -q "warp=off"'; grep -E "^(HTTP|warp)|rror" /tmp/c
-  ok "the others through the tunnel" 'trace | grep -q "warp=on"'
-  adb shell input tap $ROW; sleep 3
-  tap "$(t 'Только выбранные' 'Only the chosen ones')"; sleep 1; shot apps-only; adb shell input keyevent BACK; sleep 3; shot main-only
-  ok "only the chosen app through the tunnel" 'trace_as $UID_C | grep -q "warp=on"'
-  ok "the others around it" 'trace | grep -q "warp=off"'
-  adb shell input tap $ROW; sleep 3
-  tap "$(t 'Все через туннель' 'All through the tunnel')"; sleep 1; adb shell input keyevent BACK; sleep 3
-  ok "all through the tunnel again" 'trace | grep -q "warp=on"'
-  adb shell input tap $LOGO; sleep 3
-fi
-# --- MASQUE blocked altogether
-block() { for n in 162.159.198.0/24 162.159.199.0/24; do adb shell iptables -w "$1" OUTPUT -d $n -j DROP; done; }
-if [ $ROOT = 1 ] && [ "$API" -ge 30 ]; then
-  block -I
-  adb shell input tap $LOGO; T0=$(date +%s)
-  ok "falls back to AmneziaWG" 'wait_for ON 240 && log | grep "Connected:" | tail -1 | grep -q AmneziaWG'
-  say "it took $(($(date +%s) - T0)) s"; sleep 1; shot awg
-  ok "traffic goes through WARP over AmneziaWG" 'trace | grep -q "warp=on"'
-  adb shell input tap $LOGO; sleep 3; adb shell input tap $LOGO
-  ok "the next time AmneziaWG is the first" 'wait_for ON 30'
-  block -D
-  adb shell input keyevent HOME; sleep 2; adb shell am start -n $P/.MainActivity >/dev/null
-  for i in $(seq 1 40); do log | grep "Connected:" | tail -1 | grep -q "HTTP/" && break; sleep 1; done
-  ok "returns to MASQUE once it is open" 'log | grep "Connected:" | tail -1 | grep -q "HTTP/" && wait_for ON 20'
-  ok "traffic after the return" 'trace | grep -q "warp=on"'
-  adb shell input tap $LOGO; sleep 3
-fi
-# --- the scanner by hand
-tap_first() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml > /tmp/u.xml
-  name="$(grep -oE 'text="[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:[0-9]+"' /tmp/u.xml | head -1 | cut -d'"' -f2)"; [ -n "$name" ] && tap "$name"; }
-tap "$(t Настройки Settings)"; sleep 2; tap "$(t Сканер Scanner)"; sleep 2; shot scanner
-tap HTTP/2; sleep 1; tap "$(t Начать Start)"; sleep 22; shot scanner-h2
-tap AmneziaWG; sleep 1; tap "$(t Начать Start)"; sleep 20; shot scanner-awg
-ok "the scanner finds AmneziaWG addresses" tap_first; sleep 1
-tap "$(t 'Подключиться через этот' 'Connect through this one')"
-ok "connects through the chosen address" 'wait_for ON 60 && log | grep "Connected:" | tail -1 | grep -qF "AmneziaWG $name"'; sleep 1; shot awg-manual
-tap "$(t Настройки Settings)"; sleep 2; shot settings-manual
-tap "$(t 'Адрес и порт' 'Address and port')"; sleep 1; shot address; adb shell input keyevent BACK; sleep 1
-tap "$(t Протокол Protocol)"; sleep 1; shot protocol; adb shell input keyevent BACK; sleep 1
-tap "$(t 'Сканировать заново' 'Scan again')"; sleep 5
-ok "a new scan returns to the automatic choice" 'wait_for ON 90 && log | grep "Connected:" | tail -1 | grep -q "HTTP/3"'
-adb shell input tap $LOGO; sleep 3
-# --- the tile
-if [ "$API" -ge 30 ]; then
-  adb shell cmd statusbar add-tile $P/.WmTile; sleep 1; adb shell cmd statusbar expand-settings; sleep 3
-  adb shell cmd statusbar click-tile $P/.WmTile
-  ok "the tile connects" 'wait_for ON 40'; sleep 2; shot tile
-  adb shell cmd statusbar click-tile $P/.WmTile; sleep 4
-  ok "the tile turns off" '[ -z "$(state)" ] || [ "$(state)" = OFF ]'
-  adb shell cmd statusbar collapse; sleep 2
-fi
-tap "$(t Настройки Settings)"; sleep 2; shot settings
-tap SNI; sleep 2; shot sni; adb shell input keyevent BACK; sleep 1
-tap "$(t 'Обмен ключами' 'Key exchange')"; sleep 2; shot keys
-tap "$(t 'Постквантовый X25519MLKEM768' 'Post-quantum X25519MLKEM768')"; sleep 1
-tap "$(t 'Сохранить и проверить' 'Save and check')"
-ok "connects with the post-quantum exchange" 'wait_for ON 60'; sleep 1; shot pq
-adb shell input tap $LOGO; sleep 3
-log > "$OUT/log2.txt"
-adb logcat -d > "$OUT/logcat.txt"
-ok "no crash" '! grep -A15 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep "$P"'
-echo "----- WM log"; cat "$OUT/log2.txt"
-# small copies in the job log
-if python3 -c 'import PIL' 2>/dev/null || pip install -q --break-system-packages pillow; then python3 - "$OUT" <<'PY'
-import base64,glob,io,sys
-from PIL import Image
-for f in sorted(glob.glob(sys.argv[1]+'/*.png')):
-    try: i=Image.open(f).convert('RGB')
-    except Exception as e: print('bad',f,e); continue
-    i.thumbnail((420,900)); b=io.BytesIO(); i.save(b,'JPEG',quality=70)
-    print('IMG',f.split('/')[-1],base64.b64encode(b.getvalue()).decode())
-PY
-fi
-[ $bad = 0 ] && say "all passed" || say "something failed"
-exit $bad
+wait_for ON 200
+for i in $(seq 1 60); do log | grep -q "AmneziaWG account: created" && break; sleep 1; done
+adb root; adb wait-for-device; sleep 2
+adb shell input tap $LOGO; sleep 4
+tap "$(t Настройки Settings)"; sleep 2; tap "$(t Протокол Protocol)"; sleep 1; tap AmneziaWG; sleep 1
+tap "$(t 'Сохранить и проверить' 'Save and check')"; sleep 45; log | grep -v Scan:
+# the program by itself, with the app's own user id and as root
+U=$(adb shell dumpsys package $P | tr -d '\r' | grep -m1 -oE 'userId=[0-9]+|appId=[0-9]+' | cut -d= -f2)
+B=$(adb shell pm path $P | tr -d '\r' | head -1 | sed 's/package://; s/base.apk//')lib/x86_64/libawg.so
+adb shell ls -la $B
+adb shell $B genkey | head -c 60; echo
+adb shell "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do cp /data/data/$P/no_backup/core/wm-*.json /data/local/tmp/ 2>/dev/null; sleep 1; done; ls -la /data/local/tmp"
+for f in $(adb shell 'grep -l socks /data/local/tmp/wm-*.json' | tr -d '\r' | head -1); do
+  adb shell cat $f | sed 's/"private_key":"[^"]*"/"private_key":"x"/; s/0x[0-9a-f]*/0x/'; echo
+  adb shell input tap $LOGO; sleep 4
+  adb shell "sed -i 's/\"log_level\":\"error\"/\"log_level\":\"verbose\"/' $f; timeout 12 $B run -c $f 2>&1 | cut -c1-300 | head -60"
+done
+adb logcat -d | grep -iE "avc|awg|seccomp|SIGSYS" | tail -20
+exit 1
