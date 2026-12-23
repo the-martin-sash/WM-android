@@ -2,21 +2,21 @@ package app.wm.core
 
 /**
  * One way to reach WARP: transport, Cloudflare address, port and the site name
- * the operator sees ([sni]; blank = Cloudflare's own).
+ * the operator sees ([sni]; blank = Cloudflare's own; for AmneziaWG the name in its mask).
  */
-data class Way(val http2: Boolean, val host: String, val port: Int, val sni: String) {
+data class Way(val http2: Boolean, val host: String, val port: Int, val sni: String, val awg: Boolean = false) {
     val endpoint: String get() = (if (host.contains(':')) "[$host]" else host) + ":" + port
-    val transport: String get() = if (http2) "HTTP/2" else "HTTP/3"
+    val transport: String get() = if (awg) "AmneziaWG" else if (http2) "HTTP/2" else "HTTP/3"
     val label: String get() = "$transport $endpoint, SNI ${sni.ifEmpty { "Cloudflare" }}"
 
-    fun toMap(): Map<String, Any?> = linkedMapOf("h2" to http2, "host" to host, "port" to port, "sni" to sni)
+    fun toMap(): Map<String, Any?> = linkedMapOf("h2" to http2, "host" to host, "port" to port, "sni" to sni, "awg" to awg)
 
     companion object {
         fun fromMap(m: Map<String, Any?>): Way? {
             val host = m["host"] as? String ?: return null
             val port = (m["port"] as? Number)?.toInt() ?: return null
             if (!Net.isIp(host) || port !in 1..65535) return null
-            return Way(m["h2"] == true, host, port, m["sni"] as? String ?: "")
+            return Way(m["h2"] == true, host, port, m["sni"] as? String ?: "", m["awg"] == true)
         }
 
         fun listToText(ways: List<Way>): String = MiniJson.write(ways.map { it.toMap() })
@@ -41,16 +41,25 @@ object ScanPlan {
     val EXTRA_PORTS = listOf(4500, 500, 1701, 2408)
     val DEFAULT_SNI = listOf("ozon.ru", "wb.ru")
 
+    /** For a scan by hand. Over HTTP/2 other addresses of the two networks answer as well: a few random ones are added. */
+    fun byHand(protocol: Protocol, ports: List<Int>, names: List<String>, mask: String): List<Way> = when (protocol) {
+        Protocol.AWG -> Awg.targets(3, mask, ports)
+        Protocol.H2 -> (HOSTS_H2 + V4.flatMap { p -> (3..254).shuffled().take(8).map { "$p.$it" } })
+            .flatMap { h -> ports.flatMap { p -> names.map { n -> Way(true, h, p, n) } } }
+        else -> HOSTS.flatMap { h -> ports.flatMap { p -> names.map { n -> Way(false, h, p, n) } } }
+    }
+
+    private val V4 = listOf("162.159.198", "162.159.199")
+
     /**
      * Stages; the next one runs only when nothing in the previous one works.
      * [sni]: the user's own choice (blank = Cloudflare's name), null = WM decides.
      */
-    fun stages(sni: String?, extended: Boolean = false): List<List<Way>> {
+    fun stages(sni: String?): List<List<Way>> {
         val names = if (sni != null) listOf(sni) else DEFAULT_SNI
-        val ports = if (extended) PORTS + EXTRA_PORTS else PORTS
         // Every (SNI, port) pair on the first address, then on the next ones: a
         // pair that is let through shows up early
-        val h3 = HOSTS.flatMap { h -> names.flatMap { n -> ports.map { p -> Way(false, h, p, n) } } }
+        val h3 = HOSTS.flatMap { h -> names.flatMap { n -> PORTS.map { p -> Way(false, h, p, n) } } }
         val h2 = HOSTS_H2.flatMap { h -> names.map { n -> Way(true, h, 443, n) } }
         val out = arrayListOf(h3, h2)
         if (sni == null) {

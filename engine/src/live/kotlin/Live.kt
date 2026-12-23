@@ -37,13 +37,13 @@ fun main(args: Array<String>) {
     }
     step("first scan") {
         var last = ScanProgress(0, 0, 0)
-        ways = Scanner(env, account, false, cancel) { last = it }.scan(ScanPlan.stages(null))
+        ways = Scanner(env, account, false, cancel, progress = { last = it }).scan(ScanPlan.stages(null))
         check(ways.isNotEmpty()) { "nothing works" }
         "$last, best: ${ways.map { it.label }}"
     }
     step("take the best found so far") {
         lateinit var s: Scanner
-        s = Scanner(env, account, false, cancel) { if (it.working >= 1) s.takeBest() }
+        s = Scanner(env, account, false, cancel, progress = { if (it.working >= 1) s.takeBest() })
         s.scan(ScanPlan.stages(null)).also { check(it.isNotEmpty()) }.size.toString()
     }
     step("spare account through our own tunnel") {
@@ -68,6 +68,26 @@ fun main(args: Array<String>) {
     val host = ways.firstOrNull()?.host ?: ScanPlan.HOSTS[0]
     for (w in listOf(Way(false, host, 443, "ozon.ru"), Way(false, host, 8443, "wb.ru"), Way(true, ScanPlan.HOSTS_H2[0], 443, "ozon.ru"), Way(false, host, 443, "")))
         step("tunnel: ${w.label}") { through(w, false); "P-256" }
+    step("AmneziaWG: device through our tunnel, scan, tunnel") {
+        val (t, _) = Tunnel.open(env, account, ways[0], false, 12_000, cancel)
+        val awg = try { reg.registerAwgVia(Registrar.Road("our tunnel", WarpApi.HOST_NEW, Dialers.socks(t.socks))) } finally { t.stop() }
+        val found = Awg.scan(env, awg, Plan(null).awgTargets(), cancel)
+        check(found.isNotEmpty()) { "no handshake anywhere" }
+        println("        ${found.size} of 56 answer, best ${found[0].way.label} ${found[0].latencyMs} ms")
+        val (w, _) = Tunnel.openAwg(env, awg, found[0].way, 10_000, cancel)
+        try {
+            val trace = Http.request("GET", "www.cloudflare.com", "/cdn-cgi/trace", Dialers.socks(w.socks)).text
+            check("warp=on" in trace) { trace }
+            check(!SocksCheck.check(w.socks.host, w.socks.port, "x", "y", 3_000).ok) { "SOCKS works without the login" }
+            "warp=on, ${Http.speed(Scanner.SPEED_HOST, "/__down?bytes=20000000", Dialers.socks(w.socks), 8_000) * 8 / 1_000_000} Mbit/s"
+        } finally {
+            w.stop()
+        }
+    }
+    step("HTTP/2 on other addresses") {
+        val f = Scanner(env, account, false, cancel).check(ScanPlan.byHand(Protocol.H2, listOf(443), listOf("ozon.ru"), ""))
+        "${f.size} of 18"
+    }
     step("tunnel with the post-quantum key exchange") { through(Way(false, host, 443, "ozon.ru"), true); "X25519MLKEM768 offered" }
     step("a dead address fails in time") {
         try { Tunnel.open(env, account, Way(false, "192.0.2.1", 443, ""), false, 5_000, cancel); error("connected?") } catch (e: CoreFailed) { e.message!! }

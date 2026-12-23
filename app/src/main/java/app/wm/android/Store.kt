@@ -6,8 +6,12 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.edit
 import app.wm.core.Account
+import app.wm.core.AwgAccount
+import app.wm.core.Endpoint
 import app.wm.core.MiniJson
 import app.wm.core.Net
+import app.wm.core.Plan
+import app.wm.core.Protocol
 import app.wm.core.Way
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -31,6 +35,24 @@ class Store(context: Context) {
     var spare: Account?
         get() = p.getString("spare", null)?.let { Vault.open(it) }?.let { Account.parseOrNull(it) }
         set(v) = p.edit(commit = true) { if (v == null) remove("spare") else putString("spare", Vault.seal(v.toText())) }
+
+    /** The AmneziaWG device; its WARP account has nothing to do with the other two. */
+    var awg: AwgAccount?
+        get() = p.getString("awg", null)?.let { Vault.open(it) }?.let { AwgAccount.parseOrNull(it) }
+        set(v) = p.edit(commit = true) { if (v == null) remove("awg") else putString("awg", Vault.seal(v.toText())) }
+
+    var protocol: Protocol
+        get() = Protocol.entries.getOrElse(p.getInt("protocol", 0)) { Protocol.AUTO }
+        set(v) = p.edit { putInt("protocol", v.ordinal) }
+    var fixed: Endpoint?
+        get() = p.getString("fixed", null)?.let { Endpoint.parse(it) }
+        set(v) = p.edit { if (v == null) remove("fixed") else putString("fixed", v.toString()) }
+    val plan: Plan get() = Plan(sni, protocol, fixed)
+
+    fun backToAuto() {
+        protocol = Protocol.AUTO
+        fixed = null
+    }
 
     /** The spare account becomes the main one; false when there is none. */
     fun useSpare(): Boolean {
@@ -77,12 +99,12 @@ class Store(context: Context) {
     /** The way used last, for the settings screen. */
     val lastWay: Way? get() = p.getString("last", null)?.let { Way.listFromText(it) }?.firstOrNull()
 
-    /** Ways that worked on [network], best first. HTTP/3 is kept for 30 days, HTTP/2 for one: HTTP/3 may be back. */
+    /** Ways that worked on [network], best first. HTTP/3 is kept for 30 days, the others for one: HTTP/3 may be back. */
     fun ways(network: String): List<Way> {
         val m = p.getString("ways:$network", null)?.let { MiniJson.parseObject(it) } ?: return emptyList()
         val age = System.currentTimeMillis() - ((m["at"] as? Number)?.toLong() ?: 0)
         val ways = Way.listFromText(MiniJson.write(m["ways"]))
-        val keep = if (ways.firstOrNull()?.http2 == true) DAY else 30 * DAY
+        val keep = if (ways.firstOrNull()?.let { it.http2 || it.awg } == true) DAY else 30 * DAY
         return if (age in 0..keep) ways else emptyList()
     }
 

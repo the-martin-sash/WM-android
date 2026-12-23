@@ -37,7 +37,7 @@ trace_as() { # the same as another app, by its uid (needs root)
   adb shell su "$1" sh /data/local/tmp/t.sh 2>&1 | tr -d '\r'
 }
 has_tun() { adb shell ip addr | grep -q "10.255.255.1"; }
-core() { adb shell ps -A 2>/dev/null | grep -c libusque || true; }
+core() { adb shell ps -A 2>/dev/null | grep -c -E "libusque|libawg" || true; }
 
 adb install -r "$APK" || exit 1
 adb shell appops set $P ACTIVATE_VPN allow
@@ -54,9 +54,10 @@ wait_for SCAN 60 && { sleep 3; shot scan; }
 ok "connects on the first tap" 'wait_for ON 200'; sleep 2; shot on
 T="$(trace)"; echo "$T" | grep -E '^(HTTP|ip|warp|colo|loc|[Ll]ocation)|rror|nc:'
 ok "another app's traffic goes through WARP" 'echo "$T" | grep -q "warp=on"'
-for i in $(seq 1 30); do log | grep -q "Spare account: created" && break; sleep 1; done
+for i in $(seq 1 30); do log | grep -q "AmneziaWG account: created" && break; sleep 1; done
 ok "makes the spare account through the tunnel" 'log | grep -q "Spare account: created"'
 adb exec-out dumpsys notification --noredact | grep -A25 "pkg=$P" | grep -m2 -E "android.title|usesChrono" || true
+ok "makes the AmneziaWG account too" 'log | grep -q "AmneziaWG account: created"'
 ROOT=0
 if adb root >/dev/null 2>&1; then ROOT=1
   adb wait-for-device; sleep 2
@@ -122,6 +123,38 @@ if [ $ROOT = 1 ] && [ -n "$UID_C" ] && [ "$API" -ge 30 ]; then
   ok "all through the tunnel again" 'trace | grep -q "warp=on"'
   adb shell input tap $LOGO; sleep 3
 fi
+# --- MASQUE blocked altogether
+block() { for n in 162.159.198.0/24 162.159.199.0/24; do adb shell iptables -w "$1" OUTPUT -d $n -j DROP; done; }
+if [ $ROOT = 1 ] && [ "$API" -ge 30 ]; then
+  block -I
+  adb shell input tap $LOGO; T0=$(date +%s)
+  ok "falls back to AmneziaWG" 'wait_for ON 240 && log | grep "Connected:" | tail -1 | grep -q AmneziaWG'
+  say "it took $(($(date +%s) - T0)) s"; sleep 1; shot awg
+  ok "traffic goes through WARP over AmneziaWG" 'trace | grep -q "warp=on"'
+  adb shell input tap $LOGO; sleep 3; adb shell input tap $LOGO
+  ok "the next time AmneziaWG is the first" 'wait_for ON 30'
+  block -D
+  adb shell input keyevent HOME; sleep 2; adb shell am start -n $P/.MainActivity >/dev/null
+  for i in $(seq 1 40); do log | grep "Connected:" | tail -1 | grep -q "HTTP/" && break; sleep 1; done
+  ok "returns to MASQUE once it is open" 'log | grep "Connected:" | tail -1 | grep -q "HTTP/" && wait_for ON 20'
+  ok "traffic after the return" 'trace | grep -q "warp=on"'
+  adb shell input tap $LOGO; sleep 3
+fi
+# --- the scanner by hand
+tap_first() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml > /tmp/u.xml
+  name="$(grep -oE 'text="[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:[0-9]+"' /tmp/u.xml | head -1 | cut -d'"' -f2)"; [ -n "$name" ] && tap "$name"; }
+tap "$(t Настройки Settings)"; sleep 2; tap "$(t Сканер Scanner)"; sleep 2; shot scanner
+tap HTTP/2; sleep 1; tap "$(t Начать Start)"; sleep 22; shot scanner-h2
+tap AmneziaWG; sleep 1; tap "$(t Начать Start)"; sleep 20; shot scanner-awg
+ok "the scanner finds AmneziaWG addresses" tap_first; sleep 1
+tap "$(t 'Подключиться через этот' 'Connect through this one')"
+ok "connects through the chosen address" 'wait_for ON 60 && log | grep "Connected:" | tail -1 | grep -qF "AmneziaWG $name"'; sleep 1; shot awg-manual
+tap "$(t Настройки Settings)"; sleep 2; shot settings-manual
+tap "$(t 'Адрес и порт' 'Address and port')"; sleep 1; shot address; adb shell input keyevent BACK; sleep 1
+tap "$(t Протокол Protocol)"; sleep 1; shot protocol; adb shell input keyevent BACK; sleep 1
+tap "$(t 'Сканировать заново' 'Scan again')"; sleep 5
+ok "a new scan returns to the automatic choice" 'wait_for ON 90 && log | grep "Connected:" | tail -1 | grep -q "HTTP/3"'
+adb shell input tap $LOGO; sleep 3
 # --- the tile
 if [ "$API" -ge 30 ]; then
   adb shell cmd statusbar add-tile $P/.WmTile; sleep 1; adb shell cmd statusbar expand-settings; sleep 3

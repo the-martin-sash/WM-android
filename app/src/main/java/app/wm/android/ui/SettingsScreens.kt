@@ -35,10 +35,10 @@ import app.wm.android.*
 import app.wm.android.R
 import app.wm.core.Net
 
-enum class Screen { MAIN, SETTINGS, SNI, KEYS, LOG, ABOUT, LICENSES, APPS }
+enum class Screen { MAIN, SETTINGS, SNI, KEYS, LOG, ABOUT, LICENSES, APPS, PROTOCOL, ADDRESS, SCANNER }
 
 @Composable
-private fun Page(title: String, back: () -> Unit, bottom: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+internal fun Page(title: String, back: () -> Unit, bottom: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(Paper).systemBarsPadding().imePadding().padding(horizontal = 28.dp)) {
         IconButton(back, Modifier.padding(top = 8.dp).offset(x = (-12).dp).size(48.dp)) {
             Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back), Modifier.size(26.dp), Ink)
@@ -77,8 +77,11 @@ fun SettingsScreen(store: Store, account: Boolean, spare: Boolean, go: (Screen) 
     Page(stringResource(R.string.settings), { go(Screen.MAIN) }) {
         Head(R.string.set_connection)
         Item(stringResource(R.string.set_scan), stringResource(R.string.set_scan_note), stringResource(R.string.set_scan_do), scan)
+        Item(stringResource(R.string.set_protocol), value = protocolName(store.protocol)) { go(Screen.PROTOCOL) }
+        Item(stringResource(R.string.set_address), value = store.fixed?.toString() ?: stringResource(R.string.auto)) { go(Screen.ADDRESS) }
         Item(stringResource(R.string.set_sni), stringResource(R.string.set_sni_note), sniName(store.sni ?: store.lastWay?.sni ?: "ozon.ru")) { go(Screen.SNI) }
         Item(stringResource(R.string.set_keys), value = stringResource(if (store.postQuantum) R.string.keys_pq_short else R.string.keys_classic)) { go(Screen.KEYS) }
+        Item(stringResource(R.string.set_scanner), stringResource(R.string.set_scanner_note)) { go(Screen.SCANNER) }
         Item(stringResource(R.string.set_always), stringResource(R.string.set_always_note), stringResource(R.string.open)) {
             try { c.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) } catch (_: Exception) {}
         }
@@ -106,7 +109,7 @@ fun SettingsScreen(store: Store, account: Boolean, spare: Boolean, go: (Screen) 
 private fun sniName(sni: String) = sni.ifEmpty { "Cloudflare" }
 
 @Composable
-private fun Choice(title: String, note: String, selected: Boolean, onClick: () -> Unit) {
+internal fun Choice(title: String, note: String, selected: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onClick).heightIn(min = 68.dp).padding(vertical = 10.dp),
         Arrangement.spacedBy(16.dp), Alignment.CenterVertically
@@ -199,6 +202,7 @@ fun AboutScreen(back: () -> Unit, licenses: () -> Unit) {
         Item(stringResource(R.string.about_source), "AGPL-3.0", onClick = link("https://github.com/the-martin-sash/WM-android"))
         Item("Trames, SlipNet", stringResource(R.string.about_base), onClick = link("https://github.com/the-martin-sash/Trames"))
         Item("usque", stringResource(R.string.about_usque), onClick = link("https://github.com/Diniboy1123/usque"))
+        Item("amneziawg-go", stringResource(R.string.about_awg), onClick = link("https://github.com/amnezia-vpn/amneziawg-go"))
         Item("hev-socks5-tunnel", stringResource(R.string.about_hev), onClick = link("https://github.com/heiher/hev-socks5-tunnel"))
         Item("opera-proxy", stringResource(R.string.about_opera), onClick = link("https://github.com/Alexey71/opera-proxy"))
         Item("Onest", stringResource(R.string.about_onest), onClick = link("https://github.com/simpals/onest"))

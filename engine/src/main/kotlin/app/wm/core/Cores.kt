@@ -5,7 +5,18 @@ import java.io.File
 import java.io.InputStreamReader
 
 /** Where the core programs are, where they may write, and where the log goes. */
-class Env(val binDir: File, val workDir: File, val log: (String) -> Unit = {})
+class Env(val binDir: File, val workDir: File, val log: (String) -> Unit = {}) {
+    /** A file for a program's config with keys in it; the caller deletes it. */
+    fun secretFile(text: String): File {
+        workDir.mkdirs()
+        val f = File(workDir, "wm-${Net.token(6)}.json")
+        f.createNewFile()
+        f.setReadable(false, false)
+        f.setReadable(true, true)
+        f.writeText(text)
+        return f
+    }
+}
 
 /** One external program (usque or opera-proxy) and its output. */
 class Core private constructor(private val name: String, private val process: Process, private val readyMarker: String) {
@@ -39,7 +50,7 @@ class Core private constructor(private val name: String, private val process: Pr
 
     fun lastLine(): String = synchronized(lines) {
         val lines = lines.filter { "receive buffer size" !in it && it.isNotBlank() }
-        val l = lines.lastOrNull { it.contains("ailed") || it.contains("rror") || it.contains("CRITICAL") } ?: lines.lastOrNull()
+        val l = lines.lastOrNull { it.contains("ailed") || it.contains("rror") || it.contains("CRITICAL") || it.startsWith("ERROR") } ?: lines.lastOrNull()
         // usque's own date in front is of no use
         l?.replace(Regex("^\\d{4}/\\d\\d/\\d\\d \\d\\d:\\d\\d:\\d\\d (UTC )?"), "")?.take(200) ?: "no output"
     }
@@ -63,6 +74,7 @@ class Core private constructor(private val name: String, private val process: Pr
     companion object {
         const val USQUE = "libusque.so"
         const val OPERA = "libopera.so"
+        const val AWG = "libawg.so"
         private val ANSI = Regex("\u001B\\[[0-9;]*m")
 
         /** Starts [binary]; returns it once it is ready. Throws with its last message otherwise. */
@@ -108,8 +120,8 @@ class Core private constructor(private val name: String, private val process: Pr
 
 class CoreFailed(message: String, val rejected: Boolean) : Exception(message)
 
-/** A running MASQUE tunnel with its SOCKS5 server. */
-class Tunnel(val way: Way, val socks: LocalSocks, val core: Core) {
+/** A running tunnel with its SOCKS5 server; [ipv6]: it carries IPv6 too. */
+class Tunnel(val way: Way, val socks: LocalSocks, val core: Core, val ipv6: Boolean) {
     fun stop() = core.stop()
 
     companion object {
@@ -123,19 +135,32 @@ class Tunnel(val way: Way, val socks: LocalSocks, val core: Core) {
             env: Env, account: Account, way: Way, postQuantum: Boolean, timeoutMs: Long,
             cancel: Cancel, socks: LocalSocks = Net.newSocks()
         ): Pair<Tunnel, Long> {
-            env.workDir.mkdirs()
-            val config = File(env.workDir, "wm-${Net.token(6)}.json")
-            try {
-                config.createNewFile()
-                config.setReadable(false, false)
-                config.setReadable(true, true)
-                config.writeText(account.configFor(way))
-                val core = Core.start(
+            val config = env.secretFile(account.configFor(way))
+            return finish(config, way, socks, account.ipv6.isNotEmpty(), timeoutMs, cancel) {
+                Core.start(
                     env, Core.USQUE, account.args(config.absolutePath, way, socks),
                     if (postQuantum) emptyMap() else mapOf("TRAMES_CLASSIC_KEX" to "1"),
                     "Connected to MASQUE server", timeoutMs, cancel
                 )
-                val t = Tunnel(way, socks, core)
+            }
+        }
+
+        /** The same over AmneziaWG; ready only after a completed handshake. */
+        fun openAwg(
+            env: Env, account: AwgAccount, way: Way, timeoutMs: Long, cancel: Cancel, socks: LocalSocks = Net.newSocks()
+        ): Pair<Tunnel, Long> {
+            val config = env.secretFile(Awg.runConfig(account, way, socks, timeoutMs))
+            return finish(config, way, socks, account.ipv6.isNotEmpty(), timeoutMs, cancel) {
+                Core.start(env, Core.AWG, listOf("run", "-c", config.absolutePath), emptyMap(), "READY", timeoutMs + 1_000, cancel)
+            }
+        }
+
+        private fun finish(
+            config: File, way: Way, socks: LocalSocks, ipv6: Boolean, timeoutMs: Long, cancel: Cancel, start: () -> Core
+        ): Pair<Tunnel, Long> {
+            try {
+                val core = start()
+                val t = Tunnel(way, socks, core, ipv6)
                 try {
                     val ms = t.check(minOf(timeoutMs, 7_000).toInt()) ?: throw CoreFailed("connected, but no answer through the tunnel", core.rejected)
                     cancel.check()

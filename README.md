@@ -4,7 +4,7 @@ Android-приложение «одна кнопка» для Cloudflare WARP п
 
 Это неофициальное приложение. Оно не связано с Cloudflare; WARP – товарный знак Cloudflare. Пользуясь им, вы принимаете [условия Cloudflare WARP](https://www.cloudflare.com/application/terms/).
 
-Состояние: второй этап, тестовые сборки. Они лежат в [Releases](https://github.com/the-martin-sash/WM-android/releases). Нужен Android 7 или новее.
+Состояние: третий этап, тестовые сборки. Они лежат в [Releases](https://github.com/the-martin-sash/WM-android/releases). Нужен Android 7 или новее.
 
 ## Что уже работает
 
@@ -15,15 +15,18 @@ Android-приложение «одна кнопка» для Cloudflare WARP п
 - **Приложения.** Все через туннель, все кроме выбранных или только выбранные. Смена не рвёт туннель.
 - **Плитка и уведомление.** Включить и выключить WM можно из быстрых настроек.
 - **Обрыв.** Пока туннель восстанавливается, приложения ждут, и мимо него ничего не уходит. Переключателем на главном экране это можно отключить: тогда через 10 секунд интернет пойдёт напрямую. Чтобы защита действовала и тогда, когда WM остановлен, включите «Постоянную VPN» в настройках Android.
+- **AmneziaWG.** Последний путь, если MASQUE заблокирован: отдельный аккаунт WARP и настоящий пакет QUIC перед рукопожатием. Раз в 15 минут WM смотрит, не открылся ли MASQUE, и возвращается на него.
+- **Ручной выбор.** Протокол, адрес и порт, сканер с выбором портов.
 - **Настройки.** SNI, обмен ключами (P-256 или X25519MLKEM768), повторное сканирование, журнал.
 
-Дальше: AmneziaWG как запасной путь, автозапуск, WARP+.
+Дальше: автозапуск, ключ WARP+, проверка обновлений.
 
 ## Как устроено
 
 - `engine` – весь подбор пути, регистрация и сканер, чистый Kotlin без Android. `./gradlew :engine:test`, а `./gradlew :engine:live` проверяет его на настоящем WARP.
 - `app` – экраны и служба VPN. Трафик приложений идёт через [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) в локальный SOCKS5 программы [usque](https://github.com/Diniboy1123/usque), которая держит MASQUE.
-- `tools/usque`, `tools/opera` – сборка обеих программ из закреплённых коммитов: `bash tools/usque/build-core.sh && bash tools/opera/build-core.sh`, потом `./gradlew :app:assembleRelease`.
+- `awg-helper` – AmneziaWG с SOCKS5 на основе amneziawg-go.
+- `tools/usque`, `tools/opera`, `tools/awg` – сборка этих программ скриптами `build-core.sh`, потом `./gradlew :app:assembleRelease`.
 - `tools/emulator-test.sh` – проверка готового APK на эмуляторе.
 
 ## In English

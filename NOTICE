@@ -5,6 +5,7 @@ Parts taken from Trames (github.com/the-martin-sash/Trames, AGPL-3.0), a fork of
 SlipNet (AGPL-3.0), and changed in December 2026:
   engine: MiniJson, Socks5Socket, SocksCheck, Account (MasqueConf), the WARP
           registration requests, the MASQUE scanner, starting the core programs
+  awg-helper: the AmneziaWG program, unchanged; QuicInitial, the WARP scanner for it
   app:    Hev and hev_jni.c, account encryption with the Android Keystore
   tools:  build scripts and patches for usque and opera-proxy
 
@@ -12,6 +13,8 @@ Programs and libraries inside the APK:
   usque (github.com/Diniboy1123/usque), MIT, commit 671805c with tools/usque/patch
   opera-proxy (github.com/Alexey71/opera-proxy, a fork of Snawoot's), MIT,
       commit a5cbe68 with tools/opera/trames.patch
+  amneziawg-go (github.com/amnezia-vpn/amneziawg-go), MIT, inside awg-helper, with
+      gVisor (Apache License 2.0) and the Go x/ packages (BSD)
   hev-socks5-tunnel, hev-task-system (heiher), MIT; lwIP, BSD; libyaml, MIT;
       hev-socks5-tunnel as changed in SlipNet
   Onest font, SIL Open Font License 1.1

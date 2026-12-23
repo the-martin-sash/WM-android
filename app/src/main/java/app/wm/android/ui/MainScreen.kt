@@ -48,7 +48,7 @@ private const val TERMS = "https://www.cloudflare.com/application/terms/"
 @Composable
 fun MainScreen(
     s: UiState, firstRun: Boolean, apps: String, pause: Boolean,
-    onPress: () -> Unit, onSettings: () -> Unit, onImport: () -> Unit, onApps: () -> Unit, onPause: (Boolean) -> Unit
+    onPress: () -> Unit, onSettings: () -> Unit, onImport: () -> Unit, onApps: () -> Unit, onPause: (Boolean) -> Unit, onAuto: () -> Unit
 ) {
     val on = s.stage == Stage.ON
     val back by animateColorAsState(
@@ -82,7 +82,7 @@ fun MainScreen(
             Column(
                 Modifier.padding(horizontal = 28.dp).fillMaxWidth().heightIn(min = 146.dp),
                 Arrangement.spacedBy(14.dp, Alignment.Bottom), Alignment.CenterHorizontally
-            ) { Below(s, ink, firstRun, onImport) }
+            ) { Below(s, ink, firstRun, onImport, onAuto) }
             Column(Modifier.padding(horizontal = 28.dp).padding(top = 8.dp, bottom = 12.dp)) {
                 Row(
                     Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onApps).heightIn(min = 56.dp),
@@ -119,14 +119,14 @@ private fun words(s: UiState): Pair<String, String> = when (s.stage) {
     Stage.SCAN -> stringResource(R.string.scan) to stringResource(R.string.scan_text, s.done, s.total, s.working)
     Stage.TRY -> stringResource(R.string.trying) to when (s.attempt) {
         0 -> stringResource(R.string.try_account)
-        1 -> stringResource(R.string.try_first)
+        1 -> stringResource(if (s.awg) R.string.try_awg else R.string.try_first)
         2 -> stringResource(R.string.try_second)
         else -> stringResource(R.string.try_next, s.attempt)
     }
-    Stage.ON -> stringResource(R.string.on) to stringResource(if (s.classicInstead) R.string.on_classic else R.string.on_text)
+    Stage.ON -> stringResource(R.string.on) to stringResource(when { s.awg -> if (s.manual) R.string.on_awg_manual else R.string.on_awg; s.classicInstead -> R.string.on_classic; else -> R.string.on_text })
     Stage.AGAIN -> stringResource(R.string.again) to stringResource(if (s.direct) R.string.again_direct else R.string.again_paused)
     Stage.FAIL -> stringResource(R.string.fail) to stringResource(
-        when { s.noAccount -> R.string.fail_account; s.cellular -> R.string.fail_mobile; else -> R.string.fail_other }
+        when { s.noAccount -> R.string.fail_account; s.manual -> R.string.fail_manual; s.cellular -> R.string.fail_mobile; else -> R.string.fail_other }
     )
     Stage.NONET -> stringResource(R.string.nonet) to stringResource(R.string.nonet_text)
     Stage.WIFI -> stringResource(R.string.wifi) to stringResource(R.string.wifi_text)
@@ -163,7 +163,7 @@ private fun LogoButton(stage: Stage, disc: Color, mark: Color, side: androidx.co
 }
 
 @Composable
-private fun ColumnScope.Below(s: UiState, ink: Color, firstRun: Boolean, onImport: () -> Unit) {
+private fun ColumnScope.Below(s: UiState, ink: Color, firstRun: Boolean, onImport: () -> Unit, onAuto: () -> Unit) {
     val c = LocalContext.current
     @Composable fun line(id: Int) = Text(stringResource(id), color = ink, style = Body.copy(fontSize = 16.sp), textAlign = TextAlign.Center)
     fun open(i: Intent) = try { c.startActivity(i) } catch (_: Exception) {
@@ -204,6 +204,10 @@ private fun ColumnScope.Below(s: UiState, ink: Color, firstRun: Boolean, onImpor
             s.noAccount -> {
                 line(R.string.fail_account_hint)
                 BigButton(stringResource(R.string.set_import)) { onImport() }
+            }
+            s.manual -> {
+                line(R.string.fail_manual_hint)
+                BigButton(stringResource(R.string.back_to_auto)) { onAuto() }
             }
             s.cellular -> mobileHint()
             else -> line(R.string.fail_other_hint)

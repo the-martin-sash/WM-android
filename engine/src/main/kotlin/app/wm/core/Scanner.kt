@@ -11,7 +11,7 @@ data class ScanProgress(val done: Int, val total: Int, val working: Int)
  */
 class Scanner(
     private val env: Env, private val account: Account, private val postQuantum: Boolean,
-    private val cancel: Cancel, private val progress: (ScanProgress) -> Unit = {}
+    private val cancel: Cancel, private val onFound: (Found) -> Unit = {}, private val progress: (ScanProgress) -> Unit = {}
 ) {
     /** Set by "take the best one found": the scan ends with what it has. */
     @Volatile var enough = false
@@ -36,7 +36,8 @@ class Scanner(
         return emptyList()
     }
 
-    private fun check(ways: List<Way>): List<Found> {
+    /** Checks all of [ways]; returns what works in the order it was found. */
+    fun check(ways: List<Way>): List<Found> {
         val found = java.util.Collections.synchronizedList(ArrayList<Found>())
         val done = java.util.concurrent.atomic.AtomicInteger()
         fun report() = progress(ScanProgress(done.get(), ways.size, found.size))
@@ -51,7 +52,9 @@ class Scanner(
                     if (enough) return@guard
                     val (t, ms) = Tunnel.open(env, account, w, postQuantum, TIMEOUT_MS, own)
                     t.stop()
-                    found += Found(w, ms)
+                    val f = Found(w, ms)
+                    found += f
+                    onFound(f)
                     env.log("Scan: ${w.label}: $ms ms")
                 }
             } catch (_: Cancelled) {
@@ -64,7 +67,7 @@ class Scanner(
             }
         }
         pool.shutdown()
-        pool.awaitTermination(5, TimeUnit.MINUTES)
+        pool.awaitTermination(30, TimeUnit.MINUTES)
         return found.toList()
     }
 

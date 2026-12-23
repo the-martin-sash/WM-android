@@ -65,7 +65,6 @@ class EngineTest {
         val own = ScanPlan.stages("example.org")
         assertEquals(2, own.size)
         assertTrue(own.flatten().all { it.sni == "example.org" })
-        assertEquals(48, ScanPlan.stages(null, extended = true)[0].size)
     }
 
     @Test fun waysAsText() {
@@ -87,6 +86,53 @@ class EngineTest {
         assertEquals("ozon.ru", Ladder.steps(emptyList(), null)[0].way.sni)
         assertEquals(listOf(0L, 3_000L, 60_000L), listOf(0, 1, 9).map { Ladder.delayMs(it, 0) })
         assertEquals(300_000L, Ladder.delayMs(1, 700_000))
+    }
+
+    @Test fun planFollowsTheSettings() {
+        val h3 = Way(false, "162.159.199.1", 8443, "wb.ru")
+        val awg = Way(false, "188.114.96.5", 500, "apteka.ru", awg = true)
+        val auto = Plan(null)
+        assertEquals(listOf(h3, awg), auto.keep(listOf(h3, awg)))
+        assertTrue(auto.steps(listOf(awg, h3)).none { it.way.awg })
+        assertEquals(h3, auto.steps(listOf(awg, h3))[0].way)
+        assertTrue(auto.awgTargets().size == 56 && auto.awgTargets().all { Awg.isAddress(it.host) })
+        assertTrue(!auto.manual)
+
+        val h2 = Plan(null, Protocol.H2)
+        assertTrue(h2.stages().flatten().isNotEmpty() && h2.stages().flatten().all { it.http2 })
+        assertTrue(h2.steps(listOf(h3)).isNotEmpty() && h2.steps(listOf(h3)).all { it.way.http2 })
+        assertEquals(emptyList(), h2.awgTargets())
+
+        val only = Plan("a.ru", Protocol.AWG)
+        assertTrue(!only.masque && only.stages().isEmpty() && only.steps(listOf(h3)).isEmpty())
+        assertTrue(only.awgTargets().all { it.sni == "a.ru" })
+
+        val fixed = Plan(null, fixed = Endpoint("162.159.198.2", 443))
+        assertTrue(fixed.steps(listOf(h3)).all { it.way.host == "162.159.198.2" && it.way.port == 443 })
+        assertEquals(6, fixed.steps(emptyList()).size)
+        assertTrue(!fixed.awg)
+        val fixedAwg = Plan(null, fixed = Endpoint("188.114.97.7", 1701))
+        assertTrue(!fixedAwg.masque && fixedAwg.awg)
+        assertEquals("188.114.97.7:1701", fixedAwg.awgTargets().single().endpoint)
+    }
+
+    @Test fun endpoints() {
+        assertEquals(Endpoint("1.2.3.4", 443), Endpoint.parse(" 1.2.3.4:443 "))
+        assertEquals("[2606:4700:103::1]:443", Endpoint.parse("[2606:4700:103::1]:443").toString())
+        for (s in listOf("", "1.2.3.4", "ozon.ru:443", "1.2.3.4:0", "1.2.3.4:70000", "2606:4700:103::1:443")) assertNull(Endpoint.parse(s), s)
+    }
+
+    @Test fun awgAccountAndMask() {
+        val k = Net.base64(ByteArray(32) { 7 })
+        val a = AwgAccount.fromRegistration(MiniJson.parseObject("""{"id":"d","config":{"peers":[{"public_key":"${AwgAccount.PEER_KEY}"}],"interface":{"addresses":{"v4":"172.16.0.2","v6":"2606::2"}}}}""")!!, k)
+        assertEquals(listOf("172.16.0.2/32", "2606::2/128"), AwgAccount.parseOrNull(a.toText())!!.addresses)
+        assertNull(AwgAccount.parseOrNull("{}"))
+        val i1 = Awg.disguise("wb.ru")["i1"]!!
+        assertEquals(2 * 1250 + 6, i1.length)
+        val w = Way(false, "162.159.192.1", 2408, "wb.ru", awg = true)
+        assertEquals(listOf(w), Way.listFromText(Way.listToText(listOf(w))))
+        val c = MiniJson.parseObject(Awg.runConfig(a, w, LocalSocks("127.0.0.1", 9, "u", "p"), 5000))!!
+        assertEquals("162.159.192.1:2408", (c["peer"] as Map<*, *>)["endpoint"])
     }
 
     @Test fun shortlistPrefersDifferentAddresses() {

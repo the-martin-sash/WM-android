@@ -22,6 +22,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.core.view.WindowCompat
 import app.wm.android.ui.*
 import app.wm.core.Account
+import app.wm.core.Endpoint
+import app.wm.core.Protocol
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: Store
@@ -63,17 +65,27 @@ class MainActivity : ComponentActivity() {
                 when (screen) {
                     Screen.MAIN -> MainScreen(
                         state, !hasAccount, appsSummary(store.appsInUse, store.apps.size), pause, ::press, { screen = Screen.SETTINGS }, ::pickFile,
-                        onApps = { screen = Screen.APPS }, onPause = { pause = it; store.pause = it }
+                        onApps = { screen = Screen.APPS }, onPause = { pause = it; store.pause = it },
+                        onAuto = { store.backToAuto(); connect() }
                     )
                     Screen.APPS -> AppsScreen(store, ::leaveApps)
                     Screen.SETTINGS -> SettingsScreen(
                         store, hasAccount, store.spare != null, { screen = it },
-                        scan = { screen = Screen.MAIN; connect(scan = true) },
+                        scan = { store.backToAuto(); screen = Screen.MAIN; connect(scan = true) },
                         newAccount = { store.account = null; hasAccount = false; screen = Screen.MAIN; connect() },
                         import = ::pickFile
                     )
                     Screen.SNI -> SniScreen(store, { screen = Screen.SETTINGS }) { screen = Screen.MAIN; connect() }
                     Screen.KEYS -> KeysScreen(store, { screen = Screen.SETTINGS }) { screen = Screen.MAIN; connect() }
+                    Screen.PROTOCOL -> ProtocolScreen(store, { screen = Screen.SETTINGS }) { screen = Screen.MAIN; connect() }
+                    Screen.ADDRESS -> AddressScreen(store, { screen = Screen.SETTINGS }, { screen = Screen.SCANNER }) { screen = Screen.MAIN; connect() }
+                    Screen.SCANNER -> ScannerScreen(store, { screen = Screen.SETTINGS }) { w ->
+                        store.protocol = if (w.awg) Protocol.AWG else if (w.http2) Protocol.H2 else Protocol.H3
+                        store.fixed = Endpoint(w.host, w.port)
+                        if (!w.awg) store.sni = w.sni
+                        screen = Screen.MAIN
+                        connect()
+                    }
                     Screen.LOG -> LogScreen { screen = Screen.SETTINGS }
                     Screen.ABOUT -> AboutScreen({ screen = Screen.SETTINGS }) { screen = Screen.LICENSES }
                     Screen.LICENSES -> LicensesScreen { screen = Screen.ABOUT }
@@ -84,8 +96,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // the user is looking: don't wait for the next attempt
-        if (Wm.state.value.stage == Stage.FAIL || Wm.state.value.stage == Stage.AGAIN) Wm.send(this, WmService.KICK)
+        // the user is looking: don't wait for the next attempt or the next look at the quicker ways
+        if (Wm.state.value.let { it.stage == Stage.FAIL || it.stage == Stage.AGAIN || it.awg }) Wm.send(this, WmService.KICK)
     }
 
     /**

@@ -14,12 +14,17 @@ class Registrar(private val env: Env, private val cancel: Cancel) {
      * with its address from encrypted DNS, both with a cut ClientHello, and at
      * last through Opera.
      */
-    fun register(): Account {
+    fun register(): Account = overRoads(::registerVia)
+
+    /** The same for the AmneziaWG device. */
+    fun registerAwg(): AwgAccount = overRoads(::registerAwgVia)
+
+    private fun <T : Any> overRoads(make: (Road) -> T): T {
         var refusals = 0
-        fun attempt(r: Road): Account? {
+        fun attempt(r: Road): T? {
             cancel.check()
             return try {
-                val a = registerVia(r)
+                val a = make(r)
                 env.log("Account: created, ${r.name}")
                 a
             } catch (e: Cancelled) {
@@ -42,7 +47,7 @@ class Registrar(private val env: Env, private val cancel: Cancel) {
             if (refusals < 2) for (r in masked(old)) { attempt(r)?.let { return it }; if (refusals >= 2) break }
         }
         env.log("Account: trying through Opera")
-        return viaOpera()
+        return viaOpera(make)
     }
 
     fun plainNew() = WarpApi.NEW_ADDRESSES.map { Road("${WarpApi.HOST_NEW} at $it", WarpApi.HOST_NEW, Dialers.direct(it)) }
@@ -54,32 +59,43 @@ class Registrar(private val env: Env, private val cancel: Cancel) {
         )
     }
 
-    fun viaOpera(): Account = Opera.use(env, cancel) { d ->
+    fun viaOpera(): Account = viaOpera(::registerVia)
+
+    private fun <T : Any> viaOpera(make: (Road) -> T): T = Opera.use(env, cancel) { d ->
         try {
-            registerVia(Road("Opera, ${WarpApi.HOST_NEW}", WarpApi.HOST_NEW, d))
+            make(Road("Opera, ${WarpApi.HOST_NEW}", WarpApi.HOST_NEW, d))
         } catch (e: Cancelled) {
             throw e
         } catch (e: Exception) {
             env.log("Account, Opera, ${WarpApi.HOST_NEW}: ${e.message}")
-            registerVia(Road("Opera, ${WarpApi.HOST_OLD}", WarpApi.HOST_OLD, d))
+            make(Road("Opera, ${WarpApi.HOST_OLD}", WarpApi.HOST_OLD, d))
         }.also { env.log("Account: created through Opera") }
     }
 
     /** One registration: a new device, then its MASQUE key. New keys every time: Cloudflare refuses a known one. */
     fun registerVia(road: Road): Account {
-        val wgKey = Net.base64(ByteArray(32).also { SecureRandom().nextBytes(it) })
-        val tos = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", java.util.Locale.US).format(java.util.Date())
-        val reg = call(road, "POST", WarpApi.PATH, "registration", null, MiniJson.write(linkedMapOf(
-            "fcm_token" to "", "install_id" to "", "key" to wgKey, "locale" to "en_US",
-            "model" to "Android", "tos" to tos, "serial_number" to "", "os_version" to "16",
-            "key_type" to "curve25519", "tunnel_type" to "wireguard"
-        )))
-        val root = MiniJson.parseObject(reg) ?: throw IllegalStateException("unexpected answer")
+        val root = newDevice(road, Net.base64(ByteArray(32).also { SecureRandom().nextBytes(it) }))
         val id = root["id"] as? String ?: throw IllegalStateException("no device id in the answer")
         val token = root["token"] as? String ?: throw IllegalStateException("no token in the answer")
         val key = Account.newDeviceKey()
         val enrolled = call(road, "PATCH", "${WarpApi.PATH}/$id", "MASQUE key", token, Account.enrollBody(key.publicKeyBase64))
         return Account.fromEnrollAnswer(enrolled, key, token)
+    }
+
+    /** A device that stays with WireGuard. */
+    fun registerAwgVia(road: Road): AwgAccount {
+        val (private, public) = Awg.newKeys(env)
+        return AwgAccount.fromRegistration(newDevice(road, public), private)
+    }
+
+    private fun newDevice(road: Road, publicKey: String): Map<String, Any?> {
+        val tos = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", java.util.Locale.US).format(java.util.Date())
+        val reg = call(road, "POST", WarpApi.PATH, "registration", null, MiniJson.write(linkedMapOf(
+            "fcm_token" to "", "install_id" to "", "key" to publicKey, "locale" to "en_US",
+            "model" to "Android", "tos" to tos, "serial_number" to "", "os_version" to "16",
+            "key_type" to "curve25519", "tunnel_type" to "wireguard"
+        )))
+        return MiniJson.parseObject(reg) ?: throw IllegalStateException("unexpected answer")
     }
 
     private fun call(road: Road, method: String, path: String, step: String, token: String?, body: String): String {

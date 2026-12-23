@@ -18,6 +18,10 @@ data class UiState(
     val stage: Stage = Stage.OFF,
     /** TRY: number of the way being tried; 0 = the account is being created. */
     val attempt: Int = 1,
+    /** TRY, ON: over AmneziaWG, the last way. */
+    val awg: Boolean = false,
+    /** FAIL, ON: the protocol or the address is set by hand. */
+    val manual: Boolean = false,
     val done: Int = 0, val total: Int = 0, val working: Int = 0,
     /** ON: SystemClock.elapsedRealtime of the connection. */
     val since: Long = 0,
@@ -71,7 +75,7 @@ class App : Application() {
         val dir = applicationInfo.nativeLibraryDir
         java.io.File("/proc").list()?.mapNotNull { it.toIntOrNull() }?.forEach { pid ->
             val cmd = try { java.io.File("/proc/$pid/cmdline").readText() } catch (_: Exception) { return@forEach }
-            if (cmd.startsWith(dir) || cmd.startsWith("/data/app/") && cmd.contains(packageName) && (cmd.contains("libusque.so") || cmd.contains("libopera.so")))
+            if (cmd.startsWith(dir) || cmd.startsWith("/data/app/") && cmd.contains(packageName) && (cmd.contains("libusque.so") || cmd.contains("libopera.so") || cmd.contains("libawg.so")))
                 android.os.Process.killProcess(pid)
         }
         java.io.File(noBackupFilesDir, "core").listFiles()?.forEach { it.delete() }

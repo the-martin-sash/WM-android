@@ -130,6 +130,7 @@ class WmService : VpnService() {
         /** Android's VPN interface; it and hev are touched only under [tunLock]. */
         @Volatile private var tun: ParcelFileDescriptor? = null
         private val tunLock = Any()
+        private var ipv6 = false
         private var appsApplied = AppsMode.ALL to emptySet<String>()
         /** Since when the apps are without the tunnel (elapsedRealtime); 0 = it works or was never there. */
         @Volatile private var lostSince = 0L
@@ -139,6 +140,10 @@ class WmService : VpnService() {
         private var classicInstead = false
         private var lastScan = 0L
         private var lastNet = ""
+        private var rejected = 0
+        /** On AmneziaWG: when to look at MASQUE again, and what of it works. */
+        @Volatile private var nextLook = 0L
+        @Volatile private var better: Way? = null
 
         fun start() {
             show(UiState(Stage.TRY))
@@ -152,7 +157,10 @@ class WmService : VpnService() {
         }
 
         fun takeBest() { scanner?.takeBest() }
-        fun kick() { kicked = true }
+        fun kick() {
+            kicked = true
+            nextLook = 0
+        }
 
         /** Connect anew with the current settings; the apps wait meanwhile. */
         fun restart(scan: Boolean) {
@@ -192,7 +200,8 @@ class WmService : VpnService() {
             when {
                 everOn -> UiState(Stage.AGAIN, cellular = base?.cellular == true, hint = failed)
                 // a whole round has failed: go on trying without flicker
-                failed -> UiState(Stage.FAIL, cellular = base?.cellular == true, noAccount = store.account == null)
+                failed -> UiState(Stage.FAIL, cellular = base?.cellular == true, manual = store.plan.manual,
+                    noAccount = store.plan.let { if (it.masque) store.account == null && store.awg == null else store.awg == null })
                 else -> first
             }
         )
@@ -210,7 +219,7 @@ class WmService : VpnService() {
                         try {
                             val net = network()
                             base = net
-                            val t = account()?.let { connect(it, net) }
+                            val t = connect(net)
                             if (t == null) {
                                 if (!failed) { failed = true; fails = 1 }
                                 showBusy(UiState())
@@ -260,6 +269,7 @@ class WmService : VpnService() {
             }
         }
 
+        /** The main account; made now if there is none. */
         private fun account(): Account? {
             store.account?.let { return it }
             showBusy(UiState(Stage.TRY, attempt = 0))
@@ -276,55 +286,92 @@ class WmService : VpnService() {
             }
         }
 
-        private fun connect(main: Account, net: NetInfo): Tunnel? {
-            val sni = store.sni
-            val pq = store.postQuantum && !classicInstead
+        private fun awgAccount(): AwgAccount? {
+            store.awg?.let { return it }
+            showBusy(UiState(Stage.TRY, attempt = 0))
+            return try {
+                Registrar(env, round).registerAwg().also { store.awg = it }
+            } catch (e: Cancelled) {
+                throw e
+            } catch (e: Exception) {
+                Wm.note("AmneziaWG account: all roads failed: ${e.message}")
+                null
+            }
+        }
+
+        private fun connect(net: NetInfo): Tunnel? {
+            val plan = store.plan
             val asked = synchronized(this) { scanAsked.also { scanAsked = false } }
+            val remembered = if (asked) emptyList() else plan.keep(store.ways(net.key))
+            // AmneziaWG worked here within the last day: not a minute of waiting for the
+            // blocked ways first, they are looked at later from the working tunnel
+            val awgFirst = plan.awg && (remembered.firstOrNull()?.awg == true || !plan.masque)
+            if (awgFirst) awg(net, plan, remembered)?.let { return it }
+            val known = remembered.filter { !it.awg }
+            if (plan.masque) masque(net, plan, asked, known, scanLate = !plan.awg || awgFirst)?.let { return it }
+            if (!plan.awg || awgFirst) return null
+            // no road to registration a moment ago: not the same minutes once more
+            if (store.account != null || store.awg != null) awg(net, plan, remembered)?.let { return it }
+            // a new scan takes a minute with the internet down, so it comes after AmneziaWG
+            return if (known.isNotEmpty() && mayScan(net, plan, false)) masque(net, plan, false, emptyList(), scanLate = false) else null
+        }
+
+        // one address set by hand needs no scan: its few ways are simply tried
+        private fun mayScan(net: NetInfo, plan: Plan, asked: Boolean) = plan.fixed == null &&
+            (asked || lastScan == 0L || lastNet != net.key || SystemClock.elapsedRealtime() - lastScan > 10 * 60_000)
+
+        private fun open(way: Way, start: () -> Pair<Tunnel, Long>): Tunnel? = try {
+            if (!portFree()) newSocks()
+            val (t, ms) = start()
+            Wm.note("Connected: ${way.label}, $ms ms")
+            t
+        } catch (e: Cancelled) {
+            throw e
+        } catch (e: Exception) {
+            if ((e as? CoreFailed)?.rejected == true) rejected++
+            Wm.note("${way.label}: ${e.message}")
+            null
+        }
+
+        private fun masque(net: NetInfo, plan: Plan, asked: Boolean, remembered: List<Way>, scanLate: Boolean): Tunnel? {
+            val main = account() ?: return null
+            val pq = store.postQuantum && !classicInstead
             fun scan(): List<Way> {
                 lastScan = SystemClock.elapsedRealtime()
                 lastNet = net.key
                 Wm.note("Scan on ${net.key}")
-                val s = Scanner(env, main, pq, round) { p ->
+                val s = Scanner(env, main, pq, round, progress = { p ->
                     val st = UiState(Stage.SCAN, done = p.done, total = p.total, working = p.working)
                     if (asked) show(st) else showBusy(st)
-                }
+                })
                 scanner = s
                 try {
-                    return s.scan(ScanPlan.stages(sni)).also { if (it.isNotEmpty()) store.remember(net.key, it) }
+                    return s.scan(plan.stages()).also { if (it.isNotEmpty()) store.remember(net.key, it) }
                 } finally {
                     scanner = null
                 }
             }
-            fun mayScan() = asked || lastScan == 0L || lastNet != net.key || SystemClock.elapsedRealtime() - lastScan > 10 * 60_000
             var scanned = false
-            var ways = if (asked) emptyList() else store.ways(net.key)
-            if (ways.isEmpty() && mayScan()) {
+            var ways = remembered
+            if (ways.isEmpty() && mayScan(net, plan, asked)) {
                 ways = scan()
                 scanned = true
             }
-            var rejected = 0
+            rejected = 0
             fun climb(steps: List<Ladder.Step>, account: Account = main): Tunnel? {
                 for ((i, s) in steps.withIndex()) {
                     showBusy(UiState(Stage.TRY, attempt = i + 1))
-                    try {
-                        if (!portFree()) newSocks()
-                        val (t, ms) = Tunnel.open(env, account, s.way, pq, s.timeoutMs, round, socks)
-                        Wm.note("Connected: ${s.way.label}, $ms ms")
-                        store.remember(net.key, listOf(s.way) + ways.filter { it != s.way })
-                        return t
-                    } catch (e: Cancelled) {
-                        throw e
-                    } catch (e: Exception) {
-                        if ((e as? CoreFailed)?.rejected == true) rejected++
-                        Wm.note("${s.way.label}: ${e.message}")
+                    open(s.way) { Tunnel.open(env, account, s.way, pq, s.timeoutMs, round, socks) }?.let {
+                        store.remember(net.key, listOf(s.way) + ways.filter { w -> w != s.way })
+                        return it
                     }
                 }
                 return null
             }
             // a scan that found nothing has just tried all of them
             if (ways.isNotEmpty() || !scanned) {
-                climb(Ladder.steps(ways, sni))?.let { return it }
-                if (!scanned && mayScan()) {
+                climb(plan.steps(ways))?.let { return it }
+                if (!scanned && scanLate && mayScan(net, plan, asked)) {
                     ways = scan()
                     climb(ways.map { Ladder.Step(it, 12_000) })?.let { return it }
                 }
@@ -333,8 +380,8 @@ class WmService : VpnService() {
             store.spare?.let { spare ->
                 // the best way and HTTP/2 are enough to tell the account from the network
                 Wm.note(if (dead) "Cloudflare does not accept the account, trying the spare one" else "Trying the spare account")
-                val steps = Ladder.steps(ways, sni)
-                climb(listOfNotNull(steps.first(), steps.firstOrNull { it.way.http2 }).distinctBy { it.way }, spare)?.let {
+                val steps = plan.steps(ways)
+                climb(listOfNotNull(steps.firstOrNull(), steps.firstOrNull { it.way.http2 }).distinctBy { it.way }.map { Ladder.Step(it.way, 7_000) }, spare)?.let {
                     store.useSpare()
                     // the first one may only have been stuck: it stays as the spare
                     if (!dead) store.spare = main
@@ -349,8 +396,23 @@ class WmService : VpnService() {
             if (pq) {
                 Wm.note("Post-quantum exchange did not get through, using P-256 this time")
                 classicInstead = true
-                return connect(store.account ?: return null, net)
+                return masque(net, plan, asked = false, remembered, scanLate)
             }
+            return null
+        }
+
+        /** The last way: remembered address first, then whatever answers a handshake now. */
+        private fun awg(net: NetInfo, plan: Plan, remembered: List<Way>): Tunnel? {
+            val account = awgAccount() ?: return null
+            Wm.note("Trying AmneziaWG")
+            showBusy(UiState(Stage.TRY, awg = true))
+            fun go(w: Way) = open(w) { Tunnel.openAwg(env, account, w, 10_000, round, socks) }?.also { t ->
+                store.remember(net.key, listOf(t.way) + remembered.filter { it != t.way })
+            }
+            remembered.filter { it.awg }.take(1).forEach { w -> go(w)?.let { return it } }
+            val found = if (plan.fixed != null) plan.awgTargets()
+                else Awg.scan(env, account, plan.awgTargets(), round).also { Wm.note("AmneziaWG: ${it.size} addresses answer") }.map { it.way }
+            for (w in found.take(3)) go(w)?.let { return it }
             return null
         }
 
@@ -365,10 +427,14 @@ class WmService : VpnService() {
         private fun hold(t: Tunnel): String {
             tunnel = t
             lostSince = 0
-            raise()
+            raise(t)
             everOn = true
             failed = false
-            show(UiState(Stage.ON, since = SystemClock.elapsedRealtime(), classicInstead = classicInstead))
+            show(UiState(Stage.ON, since = SystemClock.elapsedRealtime(), classicInstead = classicInstead, awg = t.way.awg, manual = !store.plan.masque))
+            better = null
+            nextLook = SystemClock.elapsedRealtime() + LOOK_MS
+            var looking: Thread? = null
+            var calm = 0
 
             var (up, down) = Hev.traffic()
             var silentSince = 0L
@@ -387,7 +453,16 @@ class WmService : VpnService() {
                 if (lost != 0L && System.nanoTime() - lost > 6_000_000_000) return t.core.lastLine()
                 val (u, d) = Hev.traffic()
                 if (d > down) silentSince = 0 else if (u > up && silentSince == 0L) silentSince = now
+                calm = if (u - up + d - down < 20_000) calm + 1 else 0
                 up = u; down = d
+                if (t.way.awg) {
+                    // to the quicker way only while nobody uses the tunnel
+                    better?.let { if (calm >= 3) return "${it.transport} works again" }
+                    if (better == null && now > nextLook && looking?.isAlive != true && store.plan.masque) {
+                        nextLook = now + LOOK_MS
+                        looking = lookForMasque()
+                    }
+                }
                 val need = now - lastTick > 60_000 || // the phone has slept
                     (silentSince != 0L && now - silentSince > 15_000) ||
                     (awake && now - lastCheck > 5 * 60_000)
@@ -408,16 +483,45 @@ class WmService : VpnService() {
             }
         }
 
-        /** The second account, through our own tunnel: there nothing blocks the registration. */
+        /** From AmneziaWG: is one of the quicker ways open again? Its account is another one, so the tunnel stays. */
+        private fun lookForMasque(): Thread? {
+            val main = store.account ?: return null
+            val net = base ?: return null
+            val cancel = round
+            return Thread({
+                val found = store.plan.stages().firstOrNull().orEmpty().take(8).chunked(4).firstNotNullOfOrNull { some ->
+                    try { Scanner(env, main, false, cancel).check(some).minByOrNull { it.latencyMs } } catch (_: Exception) { null }
+                }
+                if (cancel.cancelled) return@Thread
+                Wm.note(if (found == null) "MASQUE is still blocked" else "MASQUE works again: ${found.way.label}")
+                if (found != null) {
+                    store.remember(net.key, listOf(found.way) + store.ways(net.key).filter { it != found.way })
+                    better = found.way
+                }
+            }, "wm-look").apply { isDaemon = true; start() }
+        }
+
+        /** The second account and the one for AmneziaWG, through our own tunnel: there nothing blocks the registration. */
         private fun makeSpare(t: Tunnel) {
-            if (store.spare != null || System.currentTimeMillis() - store.spareTriedAt in 0..Store.DAY) return
+            if (store.spare != null && store.awg != null || System.currentTimeMillis() - store.spareTriedAt in 0..Store.DAY) return
             store.spareTriedAt = System.currentTimeMillis()
             val cancel = round
             Thread({
                 val reg = Registrar(env, cancel)
                 for (host in listOf(WarpApi.HOST_NEW, WarpApi.HOST_OLD)) try {
-                    store.spare = reg.registerVia(Registrar.Road("our tunnel, $host", host, Dialers.socks(t.socks)))
-                    Wm.note("Spare account: created")
+                    val road = Registrar.Road("our tunnel, $host", host, Dialers.socks(t.socks))
+                    if (store.account == null) {
+                        store.account = reg.registerVia(road)
+                        Wm.note("Main account: created")
+                    }
+                    if (store.spare == null) {
+                        store.spare = reg.registerVia(road)
+                        Wm.note("Spare account: created")
+                    }
+                    if (store.awg == null) {
+                        store.awg = reg.registerAwgVia(road)
+                        Wm.note("AmneziaWG account: created")
+                    }
                     return@Thread
                 } catch (e: Exception) {
                     Wm.note("Spare account, $host: ${e.message}")
@@ -429,7 +533,8 @@ class WmService : VpnService() {
             }, "wm-spare").apply { isDaemon = true }.start()
         }
 
-        private fun raise() = synchronized(tunLock) {
+        private fun raise(t: Tunnel? = null) = synchronized(tunLock) {
+            if (t != null) ipv6 = t.ipv6
             if (tun == null) tun = establish()
             if (!Hev.running && !Hev.start(tun!!, socks, MTU)) throw IllegalStateException("the VPN interface did not start")
         }
@@ -439,7 +544,7 @@ class WmService : VpnService() {
                 .addAddress(Hev.ADDRESS, 32).addRoute("0.0.0.0", 0)
             Account.DNS.forEach { b.addDnsServer(it) }
             // without this Android keeps the apps from IPv6 while the VPN is up
-            if (store.account?.ipv6?.isNotEmpty() == true) b.addAddress(Hev.ADDRESS6, 128).addRoute("::", 0)
+            if (ipv6) b.addAddress(Hev.ADDRESS6, 128).addRoute("::", 0)
             if (Build.VERSION.SDK_INT >= 29) b.setMetered(false)
             b.setConfigureIntent(PendingIntent.getActivity(this@WmService, 0, Intent(this@WmService, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             val mode = store.appsInUse
@@ -539,6 +644,7 @@ class WmService : VpnService() {
         const val APPS = "app.wm.APPS"
         /** With the pause off: how long the apps wait before they go around the tunnel. */
         private const val PATIENCE_MS = 10_000L
+        private const val LOOK_MS = 15 * 60_000L
         private const val SPARE_AFTER_MS = 15_000L
         private const val CHANNEL = "state"
         private const val NOTE_ID = 1
