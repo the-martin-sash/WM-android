@@ -3,6 +3,7 @@ name: Build
 on:
   push:
     branches: ['**']
+    tags: ['v*']
   workflow_dispatch:
 
 concurrency:
@@ -81,7 +82,11 @@ jobs:
               (('storePassword', 'KEYSTORE_PASSWORD'), ('keyAlias', 'KEY_ALIAS'), ('keyPassword', 'KEY_PASSWORD'))))
           PY
           echo "signed=true" >> "$GITHUB_OUTPUT"
+      - if: github.ref_type == 'tag'
+        run: test "v${{ steps.v.outputs.version }}" = "${{ github.ref_name }}"
       - run: ./gradlew :app:assembleRelease --stacktrace
+        env:
+          WM_TEST_BUILD: ${{ github.ref_type == 'tag' && '0' || github.run_number }}
       - name: Check the APKs
         run: |
           mkdir out && cp app/build/outputs/apk/release/WM-*.apk out/ && ls -la out
@@ -128,7 +133,7 @@ jobs:
         with: { name: 'shots-${{ matrix.api }}', path: shots, retention-days: 7 }
 
   publish:
-    name: test build
+    name: publish
     needs: [engine, apk, emulator]
     if: github.event_name == 'push' && needs.apk.outputs.signed == 'true'
     runs-on: ubuntu-latest
@@ -137,7 +142,14 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { name: apk, path: out }
-      - uses: softprops/action-gh-release@v2
+      - if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: WM ${{ needs.apk.outputs.version }}
+          generate_release_notes: true
+          files: out/*
+      - if: github.ref_type == 'branch'
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: test-${{ github.run_number }}
           target_commitish: ${{ github.sha }}

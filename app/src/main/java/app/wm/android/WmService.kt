@@ -32,7 +32,7 @@ class WmService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // null: Android restarted the service; android.net.VpnService: "always-on VPN"
         when (intent?.action) {
-            STOP -> { off(); return START_NOT_STICKY }
+            STOP -> { Store(this).wanted = false; off(); return START_NOT_STICKY }
             ENOUGH -> { session?.takeBest(); return START_STICKY }
             KICK -> { session?.kick(); return START_STICKY }
             APPS -> { session?.appsChanged(); return START_STICKY }
@@ -45,6 +45,7 @@ class WmService : VpnService() {
             return START_NOT_STICKY
         }
         val scan = intent?.action == SCAN
+        Store(this).wanted = true
         session?.let { it.restart(scan) } ?: Session(scan).also { session = it; it.start() }
         return START_STICKY
     }
@@ -428,6 +429,7 @@ class WmService : VpnService() {
             tunnel = t
             lostSince = 0
             raise(t)
+            Wm.socks = t.socks
             everOn = true
             failed = false
             show(UiState(Stage.ON, since = SystemClock.elapsedRealtime(), classicInstead = classicInstead, awg = t.way.awg, manual = !store.plan.masque))
@@ -469,7 +471,7 @@ class WmService : VpnService() {
                 lastTick = now
                 if (!spareAsked && now > spareAt) {
                     spareAsked = true
-                    makeSpare(t)
+                    chores(t)
                 }
                 if (need && lost == 0L) {
                     if (t.check(7_000) == null) {
@@ -501,36 +503,81 @@ class WmService : VpnService() {
             }, "wm-look").apply { isDaemon = true; start() }
         }
 
-        /** The second account and the one for AmneziaWG, through our own tunnel: there nothing blocks the registration. */
-        private fun makeSpare(t: Tunnel) {
-            if (store.spare != null && store.awg != null || System.currentTimeMillis() - store.spareTriedAt in 0..Store.DAY) return
-            store.spareTriedAt = System.currentTimeMillis()
+        /**
+         * What is easier through our own tunnel, where nothing is blocked: the
+         * second account, the one for AmneziaWG, the WARP+ key on all of them,
+         * the look for a new version.
+         */
+        private fun chores(t: Tunnel) {
             val cancel = round
             Thread({
-                val reg = Registrar(env, cancel)
-                for (host in listOf(WarpApi.HOST_NEW, WarpApi.HOST_OLD)) try {
-                    val road = Registrar.Road("our tunnel, $host", host, Dialers.socks(t.socks))
-                    if (store.account == null) {
-                        store.account = reg.registerVia(road)
-                        Wm.note("Main account: created")
-                    }
-                    if (store.spare == null) {
-                        store.spare = reg.registerVia(road)
-                        Wm.note("Spare account: created")
-                    }
-                    if (store.awg == null) {
-                        store.awg = reg.registerAwgVia(road)
-                        Wm.note("AmneziaWG account: created")
-                    }
-                    return@Thread
+                try {
+                    makeAccounts(t, cancel)
+                    applyLicense(t, cancel)
+                    lookForUpdate(t)
+                } catch (_: Cancelled) {
                 } catch (e: Exception) {
-                    Wm.note("Spare account, $host: ${e.message}")
-                    if (cancel.cancelled) {
-                        store.spareTriedAt = 0 // not Cloudflare's no: again after the next connection
-                        return@Thread
-                    }
+                    Wm.note("Chores: $e")
                 }
-            }, "wm-spare").apply { isDaemon = true }.start()
+            }, "wm-chores").apply { isDaemon = true }.start()
+        }
+
+        private fun makeAccounts(t: Tunnel, cancel: Cancel) {
+            if (store.spare != null && store.awg != null || System.currentTimeMillis() - store.spareTriedAt in 0..Store.DAY) return
+            store.spareTriedAt = System.currentTimeMillis()
+            val reg = Registrar(env, cancel)
+            for (host in listOf(WarpApi.HOST_NEW, WarpApi.HOST_OLD)) try {
+                val road = Registrar.Road("our tunnel, $host", host, Dialers.socks(t.socks))
+                if (store.account == null) {
+                    store.account = reg.registerVia(road)
+                    Wm.note("Main account: created")
+                }
+                if (store.spare == null) {
+                    store.spare = reg.registerVia(road)
+                    Wm.note("Spare account: created")
+                }
+                if (store.awg == null) {
+                    store.awg = reg.registerAwgVia(road)
+                    Wm.note("AmneziaWG account: created")
+                }
+                return
+            } catch (e: Exception) {
+                Wm.note("Spare account, $host: ${e.message}")
+                if (cancel.cancelled) {
+                    store.spareTriedAt = 0 // not Cloudflare's no: again after the next connection
+                    throw Cancelled()
+                }
+            }
+        }
+
+        private fun applyLicense(t: Tunnel, cancel: Cancel) {
+            val key = store.license ?: return
+            val reg = Registrar(env, cancel)
+            val road = Registrar.Road("our tunnel", WarpApi.HOST_NEW, Dialers.socks(t.socks))
+            val devices = listOfNotNull(
+                store.account?.let { it.deviceId to it.token }, store.spare?.let { it.deviceId to it.token }, store.awg?.let { it.deviceId to it.token }
+            ).filter { it.first.isNotEmpty() && it.second.isNotEmpty() && it.first !in store.licensed }
+            for ((id, token) in devices) {
+                try {
+                    Wm.note("WARP+ key: taken, the account is ${reg.setLicenseVia(road, id, token, key)}")
+                } catch (e: Registrar.Refused) {
+                    Wm.note("WARP+ key: ${e.message}") // too many devices, say: asking again would not help
+                } catch (e: Exception) {
+                    cancel.check()
+                    Wm.note("WARP+ key: ${e.message}")
+                    return
+                }
+                if (store.license == key) store.licensed += id
+            }
+        }
+
+        private fun lookForUpdate(t: Tunnel) {
+            if (!store.checkUpdates || System.currentTimeMillis() - store.updatesCheckedAt in 0..Store.DAY) return
+            try {
+                checkForUpdate(store, Dialers.socks(t.socks))?.let { Wm.note("New version: ${it.name}") }
+            } catch (e: Exception) {
+                Wm.note("Look for a new version: ${e.message}")
+            }
         }
 
         private fun raise(t: Tunnel? = null) = synchronized(tunLock) {
@@ -586,6 +633,7 @@ class WmService : VpnService() {
 
         /** The tunnel is gone: keeps the apps waiting or lets them go, as the switch on the main screen says now. */
         private fun lost() {
+            Wm.socks = null
             if (!everOn || end.cancelled) return
             lostSince = SystemClock.elapsedRealtime()
             val since = lostSince

@@ -7,8 +7,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val appVersionName = "0.3.0"
-val appVersionCode = 3
+val appVersionName = "0.4.0"
+val appVersionCode = 4
 
 // Made by CI from the repository secrets; without it the APK gets the debug key
 val signing = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { f ->
@@ -26,6 +26,8 @@ android {
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersionName
+        // number of the CI run for a test build, 0 for a release
+        buildConfigField("int", "TEST_BUILD", System.getenv("WM_TEST_BUILD")?.toIntOrNull()?.toString() ?: "0")
     }
 
     signingConfigs {

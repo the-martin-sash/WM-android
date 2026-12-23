@@ -16,6 +16,9 @@ class Account private constructor(private val fields: Map<String, Any?>) {
     val ipv4: String get() = str("ipv4")
     val ipv6: String get() = str("ipv6")
     val deviceId: String get() = str("id")
+    val token: String get() = str("access_token")
+    /** The key of the WARP account behind the device, as Cloudflare gave it at registration. */
+    val license: String get() = str("license")
 
     fun toText(): String = MiniJson.write(fields, "  ")
 
@@ -79,7 +82,7 @@ class Account private constructor(private val fields: Map<String, Any?>) {
 
         /** The account from Cloudflare's answer to that PATCH. */
         @Suppress("UNCHECKED_CAST")
-        fun fromEnrollAnswer(answer: String, key: DeviceKey, token: String): Account {
+        fun fromEnrollAnswer(answer: String, key: DeviceKey, token: String, license: String = ""): Account {
             val root = MiniJson.parseObject(answer) ?: throw IllegalArgumentException("unexpected answer")
             val cfg = root["config"] as? Map<String, Any?> ?: throw IllegalArgumentException("no config in the answer")
             val peer = (cfg["peers"] as? List<Map<String, Any?>>)?.firstOrNull() ?: throw IllegalArgumentException("no peer in the answer")
@@ -96,6 +99,7 @@ class Account private constructor(private val fields: Map<String, Any?>) {
                 "endpoint_pub_key" to pubPem,
                 "id" to (root["id"] as? String ?: ""),
                 "access_token" to token,
+                "license" to license,
                 "ipv4" to (addrs?.get("v4") as? String ?: ""),
                 "ipv6" to (addrs?.get("v6") as? String ?: "")
             )))

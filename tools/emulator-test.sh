@@ -176,9 +176,35 @@ tap "$(t 'Постквантовый X25519MLKEM768' 'Post-quantum X25519MLKEM76
 tap "$(t 'Сохранить и проверить' 'Save and check')"
 ok "connects with the post-quantum exchange" 'wait_for ON 60'; sleep 1; shot pq
 adb shell input tap $LOGO; sleep 3
-log > "$OUT/log2.txt"
+# --- WARP+ key and new versions
+down() { adb shell input swipe 500 1600 500 500 400; sleep 2; }
+tap "$(t Настройки Settings)"; sleep 2; down
+tap "$(t 'Ключ WARP+' 'WARP+ key')"; sleep 2
+adb shell input tap $LOGO; sleep 1; tap "$(t 'Ключ WARP+' 'WARP+ key')"; sleep 1
+adb shell input text aaaaaaaa-bbbbbbbb-cccccccc; sleep 1; adb shell input keyevent BACK; sleep 1
+tap "$(t 'Проверить и включить' 'Check and use')"; sleep 12; shot license
+adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
+ok "a wrong WARP+ key is refused" 'adb shell cat /sdcard/u.xml | grep -qE "не принял этот ключ|did not take this key"'
+adb shell input keyevent BACK; sleep 1; down; down
+tap "$(t 'Проверить новую версию' 'Check for a new version')"; sleep 8; shot updates
+adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
+ok "looks for a new version" 'adb shell cat /sdcard/u.xml | grep -qE "самая новая версия|Есть новая версия|newest version|There is a new version"'
+adb shell input keyevent BACK; sleep 1
+tap "$(t Подключиться Connect)"; wait_for ON 60; log > "$OUT/log2.txt"
 adb logcat -d > "$OUT/logcat.txt"
 ok "no crash" '! grep -A15 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep "$P"'
+# --- update of the app and start with the phone
+adb install -r "$APK" >/dev/null
+ok "comes back after an update of the app" 'wait_for ON 60'
+adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 3; adb shell input tap $LOGO; sleep 4
+if [ "$API" -ge 30 ]; then
+  tap "$(t Настройки Settings)"; sleep 2
+  tap "$(t 'Подключать при включении телефона' 'Connect when the phone starts')"; sleep 1; shot autostart
+  say "restarting the phone"; adb reboot; sleep 20; adb wait-for-device
+  for i in $(seq 1 90); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
+  ok "connects after the phone has started" 'wait_for ON 120'
+  ok "traffic goes through WARP then" 'trace | grep -q "warp=on"'; log | tail -4
+fi
 echo "----- WM log"; cat "$OUT/log2.txt"
 # small copies in the job log
 if python3 -c 'import PIL' 2>/dev/null || pip install -q --break-system-packages pillow; then python3 - "$OUT" <<'PY'

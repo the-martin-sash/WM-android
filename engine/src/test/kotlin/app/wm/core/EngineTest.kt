@@ -116,6 +116,22 @@ class EngineTest {
         assertEquals("188.114.97.7:1701", fixedAwg.awgTargets().single().endpoint)
     }
 
+    @Test fun updates() {
+        fun list(vararg t: Pair<String, Boolean>) = MiniJson.write(t.map { mapOf("tag_name" to it.first, "prerelease" to it.second, "draft" to false) })
+        // GitHub does not keep the order by number
+        val tests = list("test-7" to true, "test-5" to true, "test-11" to true)
+        assertEquals("test-11", Updates.pick(tests, "0.3.0", 7)?.name)
+        assertNull(Updates.pick(tests, "0.3.0", 11))
+        assertNull(Updates.pick(tests, "0.3.0", 0))
+        val both = list("test-12" to true, "v0.10.0" to false, "v0.9.0" to false)
+        assertEquals("0.10.0", Updates.pick(both, "0.9.1", 0)?.name)
+        assertEquals("0.10.0", Updates.pick(both, "0.10.0", 11)?.name)
+        assertNull(Updates.pick(both, "0.10.0", 0))
+        assertEquals("test-12", Updates.pick(both, "0.11.0", 11)?.name)
+        assertNull(Updates.pick("{}", "0.1.0", 1))
+        assertTrue(Updates.isLicense("abcd1234-ABCD1234-00000000") && !Updates.isLicense("abcd1234-ABCD1234"))
+    }
+
     @Test fun endpoints() {
         assertEquals(Endpoint("1.2.3.4", 443), Endpoint.parse(" 1.2.3.4:443 "))
         assertEquals("[2606:4700:103::1]:443", Endpoint.parse("[2606:4700:103::1]:443").toString())

@@ -13,6 +13,8 @@ class AwgAccount private constructor(private val fields: Map<String, Any?>) {
     val ipv4 get() = str("ipv4")
     val ipv6 get() = str("ipv6")
     val deviceId get() = str("id")
+    /** Empty in accounts made by WM 0.3. */
+    val token get() = str("access_token")
     val addresses: List<String> get() = listOfNotNull(ipv4.ifEmpty { null }?.let { "$it/32" }, ipv6.ifEmpty { null }?.let { "$it/128" })
 
     fun toText(): String = MiniJson.write(fields)
@@ -34,7 +36,7 @@ class AwgAccount private constructor(private val fields: Map<String, Any?>) {
             return parseOrNull(MiniJson.write(linkedMapOf(
                 "private_key" to privateKey, "peer_public_key" to (peer?.get("public_key") as? String ?: PEER_KEY),
                 "ipv4" to (addrs?.get("v4") as? String ?: ""), "ipv6" to (addrs?.get("v6") as? String ?: ""),
-                "id" to (answer["id"] as? String ?: "")
+                "id" to (answer["id"] as? String ?: ""), "access_token" to (answer["token"] as? String ?: "")
             ))) ?: throw IllegalArgumentException("incomplete answer")
         }
     }

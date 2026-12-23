@@ -53,6 +53,23 @@ fun main(args: Array<String>) {
         Tunnel.open(env, spare, ways[0], false, 12_000, cancel).first.stop()
         "made and connects"
     }
+    step("WARP+ key: taken on another device, a wrong one refused") {
+        val (t, _) = Tunnel.open(env, account, ways[0], false, 12_000, cancel)
+        try {
+            val road = Registrar.Road("our tunnel", WarpApi.HOST_NEW, Dialers.socks(t.socks))
+            val other = reg.registerVia(road)
+            check(Updates.isLicense(account.license)) { "no key in the registration" }
+            val kind = reg.setLicenseVia(road, other.deviceId, other.token, account.license)
+            val no = try { reg.setLicenseVia(road, other.deviceId, other.token, "aaaaaaaa-bbbbbbbb-cccccccc"); 0 } catch (e: Registrar.Refused) { e.code }
+            check(no in 400..499) { "a wrong key got $no" }
+            "account is $kind, wrong key: HTTP $no"
+        } finally { t.stop() }
+    }
+    step("list of releases") {
+        val r = Http.request("GET", Updates.HOST, Updates.PATH, Dialer { h, p, ms -> Dialers.direct(java.net.InetAddress.getByName(h).hostAddress).dial(h, p, ms) })
+        check(r.code == 200) { "HTTP ${r.code}" }
+        "${Updates.pick(r.text, "0.1.0", 1)}, ${r.body.size / 1024} KB"
+    }
     fun through(way: Way, pq: Boolean) {
         val (t, ms) = Tunnel.open(env, account, way, pq, 12_000, cancel)
         try {

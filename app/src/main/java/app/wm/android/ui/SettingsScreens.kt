@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -33,9 +34,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.wm.android.*
 import app.wm.android.R
-import app.wm.core.Net
+import app.wm.core.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
-enum class Screen { MAIN, SETTINGS, SNI, KEYS, LOG, ABOUT, LICENSES, APPS, PROTOCOL, ADDRESS, SCANNER }
+enum class Screen { MAIN, SETTINGS, SNI, KEYS, LOG, ABOUT, LICENSES, APPS, PROTOCOL, ADDRESS, SCANNER, LICENSE }
 
 @Composable
 internal fun Page(title: String, back: () -> Unit, bottom: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
@@ -71,10 +76,115 @@ private fun Item(title: String, note: String? = null, value: String? = null, onC
 }
 
 @Composable
+private fun Toggle(title: String, note: String?, on: Boolean, change: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = change).heightIn(min = 64.dp).padding(vertical = 8.dp),
+        Arrangement.spacedBy(16.dp), Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            Text(title, color = Ink, style = Body)
+            if (note != null) Text(note, color = Quiet, style = Small)
+        }
+        Switch(on, null, colors = SwitchDefaults.colors(
+            checkedTrackColor = Green, uncheckedTrackColor = Color(0xFF6B7672), uncheckedThumbColor = Color.White, uncheckedBorderColor = Color.Transparent
+        ))
+    }
+    HorizontalDivider(color = Hairline)
+}
+
+@Composable
+private fun UpdateNow(store: Store) {
+    val scope = rememberCoroutineScope()
+    var text by remember { mutableStateOf<Int?>(null) }
+    val found = store.update
+    Item(stringResource(R.string.update_check), text?.let { stringResource(it) }, if (text == null) stringResource(R.string.check) else null) {
+        text = R.string.update_looking
+        scope.launch {
+            text = withContext(Dispatchers.IO) {
+                try { if (checkForUpdate(store) != null) R.string.update_there else R.string.update_none } catch (e: Exception) {
+                    Wm.note("Look for a new version: ${e.message}")
+                    R.string.update_failed
+                }
+            }
+        }
+    }
+    val u = store.update
+    if (u != null && found == null) Text(u.url, color = Green, style = Small)
+}
+
+/** The WARP+ key: checked with Cloudflare at once, on the main account; the others get it after a connection. */
+@Composable
+fun LicenseScreen(store: Store, back: () -> Unit, reconnect: () -> Unit, remove: () -> Unit) {
+    val c = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var text by rememberSaveable { mutableStateOf("") }
+    var has by remember { mutableStateOf(store.license != null) }
+    var busy by remember { mutableStateOf(false) }
+    var answer by remember { mutableStateOf<Int?>(null) }
+    val key = text.trim()
+    fun apply() {
+        busy = true
+        answer = R.string.license_checking
+        scope.launch {
+            answer = withContext(Dispatchers.IO) {
+                val a = store.account
+                if (a == null || a.token.isEmpty()) {
+                    store.license = key
+                    R.string.license_later
+                } else try {
+                    val reg = Registrar(Env(File(c.applicationInfo.nativeLibraryDir), File(c.noBackupFilesDir, "core"), Wm::note), Cancel())
+                    val kind = Wm.socks?.let { reg.setLicenseVia(Registrar.Road("our tunnel", WarpApi.HOST_NEW, Dialers.socks(it)), a.deviceId, a.token, key) }
+                        ?: reg.setLicense(a.deviceId, a.token, key)
+                    Wm.note("WARP+ key: taken, the account is $kind")
+                    store.license = key
+                    store.licensed = setOf(a.deviceId)
+                    if (kind == "free") R.string.license_free else R.string.license_ok
+                } catch (e: Registrar.Refused) {
+                    Wm.note("WARP+ key: ${e.message}")
+                    if (e.code == 429 || e.code >= 500) R.string.license_unreachable else R.string.license_bad
+                } catch (e: Exception) {
+                    Wm.note("WARP+ key: ${e.message}")
+                    R.string.license_unreachable
+                }
+            }
+            busy = false
+            has = store.license != null
+            if (answer == R.string.license_ok && Wm.state.value.stage == Stage.ON) reconnect()
+        }
+    }
+    Page(stringResource(R.string.set_license), back, {
+        BigButton(stringResource(R.string.license_apply), enabled = !busy && Updates.isLicense(key)) { apply() }
+    }) {
+        Text(stringResource(R.string.license_text), Modifier.padding(bottom = 12.dp), Ink, style = Body.copy(fontSize = 16.sp))
+        if (has) Text(stringResource(R.string.license_have), Modifier.padding(bottom = 12.dp), Green, style = Strong.copy(fontSize = 16.sp))
+        OutlinedTextField(
+            text, { text = it.take(40); answer = null }, Modifier.fillMaxWidth(), enabled = !busy, textStyle = Body,
+            label = { Text(stringResource(R.string.license_label), fontFamily = Onest) }, placeholder = { Text("xxxxxxxx-xxxxxxxx-xxxxxxxx", style = Body, color = Quiet) },
+            singleLine = true, shape = RoundedCornerShape(14.dp), isError = answer == R.string.license_bad,
+            keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, false, KeyboardType.Password),
+            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.White, unfocusedContainerColor = Color.White, errorContainerColor = Color.White, disabledContainerColor = Color.White)
+        )
+        answer?.let { Text(stringResource(it), Modifier.padding(top = 12.dp), Ink, style = Body.copy(fontSize = 16.sp)) }
+        if (has && !busy) {
+            Spacer(Modifier.height(20.dp))
+            BigButton(stringResource(R.string.license_remove), outlined = true, onClick = remove)
+            Text(stringResource(R.string.license_remove_note), Modifier.padding(top = 8.dp), Quiet, style = Small)
+        }
+    }
+}
+
+@Composable
 fun SettingsScreen(store: Store, account: Boolean, spare: Boolean, go: (Screen) -> Unit, scan: () -> Unit, newAccount: () -> Unit, import: () -> Unit) {
     val c = LocalContext.current
     var ask by rememberSaveable { mutableStateOf(false) }
     Page(stringResource(R.string.settings), { go(Screen.MAIN) }) {
+        var autostart by remember { mutableStateOf(store.autostart) }
+        store.update?.let { u ->
+            Item(stringResource(R.string.update_there), u.name, stringResource(R.string.download)) {
+                try { c.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u.url))) } catch (_: Exception) {}
+            }
+        }
+        Toggle(stringResource(R.string.set_autostart), null, autostart) { autostart = it; store.autostart = it }
         Head(R.string.set_connection)
         Item(stringResource(R.string.set_scan), stringResource(R.string.set_scan_note), stringResource(R.string.set_scan_do), scan)
         Item(stringResource(R.string.set_protocol), value = protocolName(store.protocol)) { go(Screen.PROTOCOL) }
@@ -89,10 +199,14 @@ fun SettingsScreen(store: Store, account: Boolean, spare: Boolean, go: (Screen) 
             Text(stringResource(R.string.set_way, "${w.transport}, ${w.endpoint}"), Modifier.padding(top = 12.dp), Quiet, style = Small)
         }
         Head(R.string.set_account)
+        Item(stringResource(R.string.set_license), value = stringResource(if (store.license == null) R.string.license_none else R.string.license_is)) { go(Screen.LICENSE) }
         Item(stringResource(R.string.set_new_account), stringResource(when { !account -> R.string.set_no_account; spare -> R.string.set_have_both; else -> R.string.set_have_account })) { ask = true }
         Item(stringResource(R.string.set_import), stringResource(R.string.set_import_note), onClick = import)
         Head(R.string.set_help)
         Item(stringResource(R.string.set_log)) { go(Screen.LOG) }
+        var updates by remember { mutableStateOf(store.checkUpdates) }
+        Toggle(stringResource(R.string.set_updates), stringResource(R.string.set_updates_note), updates) { updates = it; store.checkUpdates = it }
+        UpdateNow(store)
         Item(stringResource(R.string.set_about)) { go(Screen.ABOUT) }
     }
     if (ask) AlertDialog(

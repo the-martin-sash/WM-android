@@ -47,7 +47,7 @@ private const val TERMS = "https://www.cloudflare.com/application/terms/"
 
 @Composable
 fun MainScreen(
-    s: UiState, firstRun: Boolean, apps: String, pause: Boolean,
+    s: UiState, firstRun: Boolean, apps: String, pause: Boolean, update: Boolean,
     onPress: () -> Unit, onSettings: () -> Unit, onImport: () -> Unit, onApps: () -> Unit, onPause: (Boolean) -> Unit, onAuto: () -> Unit
 ) {
     val on = s.stage == Stage.ON
@@ -68,7 +68,11 @@ fun MainScreen(
         // a large font on a small screen: the page scrolls instead of being cut
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = full), Arrangement.SpaceBetween, Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp, end = 16.dp), horizontalArrangement = Arrangement.End) {
-                IconButton(onSettings, Modifier.size(48.dp)) { Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings), Modifier.size(26.dp), ink) }
+                IconButton(onSettings, Modifier.size(48.dp)) {
+                    Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings), Modifier.size(26.dp), ink)
+                    // a new version is waiting there
+                    if (update) Box(Modifier.offset(14.dp, (-12).dp).size(9.dp).clip(CircleShape).background(ink))
+                }
             }
             Column(
                 Modifier.padding(horizontal = 28.dp).fillMaxWidth().heightIn(min = 130.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },

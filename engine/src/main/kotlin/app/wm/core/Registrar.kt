@@ -19,19 +19,33 @@ class Registrar(private val env: Env, private val cancel: Cancel) {
     /** The same for the AmneziaWG device. */
     fun registerAwg(): AwgAccount = overRoads(::registerAwgVia)
 
-    private fun <T : Any> overRoads(make: (Road) -> T): T {
+    /** Puts a WARP+ key on a device; Cloudflare's "no" is final. Returns the kind of the account, "free" for one without WARP+. */
+    fun setLicense(deviceId: String, token: String, key: String): String =
+        overRoads({ setLicenseVia(it, deviceId, token, key) }, answerIsFinal = true)
+
+    fun setLicenseVia(road: Road, deviceId: String, token: String, key: String): String {
+        val path = "${WarpApi.PATH}/$deviceId/account"
+        call(road, "PUT", path, "WARP+ key", token, MiniJson.write(mapOf("license" to key)))
+        val a = MiniJson.parseObject(call(road, "GET", path, "account", token, null))
+        return a?.get("account_type") as? String ?: "unknown"
+    }
+
+    private fun <T : Any> overRoads(make: (Road) -> T, answerIsFinal: Boolean = false): T {
         var refusals = 0
         fun attempt(r: Road): T? {
             cancel.check()
             return try {
                 val a = make(r)
-                env.log("Account: created, ${r.name}")
+                env.log("Account: done, ${r.name}")
                 a
             } catch (e: Cancelled) {
                 throw e
             } catch (e: Exception) {
                 env.log("Account, ${r.name}: ${e.message ?: e.javaClass.simpleName}")
-                if (e is Refused) refusals++
+                if (e is Refused) {
+                    if (answerIsFinal) throw e
+                    refusals++
+                }
                 null
             }
         }
@@ -67,9 +81,10 @@ class Registrar(private val env: Env, private val cancel: Cancel) {
         } catch (e: Cancelled) {
             throw e
         } catch (e: Exception) {
+            if (e is Refused) throw e
             env.log("Account, Opera, ${WarpApi.HOST_NEW}: ${e.message}")
             make(Road("Opera, ${WarpApi.HOST_OLD}", WarpApi.HOST_OLD, d))
-        }.also { env.log("Account: created through Opera") }
+        }.also { env.log("Account: done through Opera") }
     }
 
     /** One registration: a new device, then its MASQUE key. New keys every time: Cloudflare refuses a known one. */
@@ -79,7 +94,8 @@ class Registrar(private val env: Env, private val cancel: Cancel) {
         val token = root["token"] as? String ?: throw IllegalStateException("no token in the answer")
         val key = Account.newDeviceKey()
         val enrolled = call(road, "PATCH", "${WarpApi.PATH}/$id", "MASQUE key", token, Account.enrollBody(key.publicKeyBase64))
-        return Account.fromEnrollAnswer(enrolled, key, token)
+        val license = (root["account"] as? Map<*, *>)?.get("license") as? String
+        return Account.fromEnrollAnswer(enrolled, key, token, license.orEmpty())
     }
 
     /** A device that stays with WireGuard. */
@@ -98,7 +114,7 @@ class Registrar(private val env: Env, private val cancel: Cancel) {
         return MiniJson.parseObject(reg) ?: throw IllegalStateException("unexpected answer")
     }
 
-    private fun call(road: Road, method: String, path: String, step: String, token: String?, body: String): String {
+    private fun call(road: Road, method: String, path: String, step: String, token: String?, body: String?): String {
         cancel.check()
         val headers = if (token == null) WarpApi.HEADERS else WarpApi.HEADERS + ("Authorization" to "Bearer $token")
         val r = Http.request(method, road.host, path, road.dialer, headers, body, timeoutMs = 7_000)

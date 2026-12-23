@@ -64,7 +64,7 @@ class MainActivity : ComponentActivity() {
             WmTheme {
                 when (screen) {
                     Screen.MAIN -> MainScreen(
-                        state, !hasAccount, appsSummary(store.appsInUse, store.apps.size), pause, ::press, { screen = Screen.SETTINGS }, ::pickFile,
+                        state, !hasAccount, appsSummary(store.appsInUse, store.apps.size), pause, store.update != null, ::press, { screen = Screen.SETTINGS }, ::pickFile,
                         onApps = { screen = Screen.APPS }, onPause = { pause = it; store.pause = it },
                         onAuto = { store.backToAuto(); connect() }
                     )
@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity() {
                     Screen.SETTINGS -> SettingsScreen(
                         store, hasAccount, store.spare != null, { screen = it },
                         scan = { store.backToAuto(); screen = Screen.MAIN; connect(scan = true) },
-                        newAccount = { store.account = null; hasAccount = false; screen = Screen.MAIN; connect() },
+                        newAccount = { store.account = null; store.spareTriedAt = 0; hasAccount = false; screen = Screen.MAIN; connect() },
                         import = ::pickFile
                     )
                     Screen.SNI -> SniScreen(store, { screen = Screen.SETTINGS }) { screen = Screen.MAIN; connect() }
@@ -83,6 +83,14 @@ class MainActivity : ComponentActivity() {
                         store.protocol = if (w.awg) Protocol.AWG else if (w.http2) Protocol.H2 else Protocol.H3
                         store.fixed = Endpoint(w.host, w.port)
                         if (!w.awg) store.sni = w.sni
+                        screen = Screen.MAIN
+                        connect()
+                    }
+                    Screen.LICENSE -> LicenseScreen(store, { screen = Screen.SETTINGS }, ::connect) {
+                        // Cloudflare takes a key off a device only together with the device
+                        store.license = null
+                        store.dropAccounts()
+                        hasAccount = false
                         screen = Screen.MAIN
                         connect()
                     }

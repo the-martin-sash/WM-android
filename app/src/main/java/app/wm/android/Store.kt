@@ -12,6 +12,7 @@ import app.wm.core.MiniJson
 import app.wm.core.Net
 import app.wm.core.Plan
 import app.wm.core.Protocol
+import app.wm.core.Update
 import app.wm.core.Way
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -40,6 +41,43 @@ class Store(context: Context) {
     var awg: AwgAccount?
         get() = p.getString("awg", null)?.let { Vault.open(it) }?.let { AwgAccount.parseOrNull(it) }
         set(v) = p.edit(commit = true) { if (v == null) remove("awg") else putString("awg", Vault.seal(v.toText())) }
+
+    var autostart: Boolean
+        get() = p.getBoolean("autostart", false)
+        set(v) = p.edit { putBoolean("autostart", v) }
+    /** The user has WM on; after an update of the app it comes back by itself. */
+    var wanted: Boolean
+        get() = p.getBoolean("wanted", false)
+        set(v) = p.edit { putBoolean("wanted", v) }
+
+    /** The WARP+ key and the devices Cloudflare has taken or refused it on. */
+    var license: String?
+        get() = p.getString("license", null)?.let { Vault.open(it) }
+        set(v) = p.edit(commit = true) {
+            if (v == null) remove("license") else putString("license", Vault.seal(v))
+            remove("license_devices")
+        }
+    var licensed: Set<String>
+        get() = p.getStringSet("license_devices", null)?.toSet() ?: emptySet()
+        set(v) = p.edit(commit = true) { putStringSet("license_devices", v) }
+
+    fun dropAccounts() {
+        account = null
+        spare = null
+        awg = null
+        spareTriedAt = 0
+    }
+
+    var checkUpdates: Boolean
+        get() = p.getBoolean("updates", true)
+        set(v) = p.edit { putBoolean("updates", v) }
+    var updatesCheckedAt: Long
+        get() = p.getLong("updates_at", 0)
+        set(v) = p.edit { putLong("updates_at", v) }
+    /** GitHub's last list of releases, as far as it matters: name and page of a newer build. */
+    var update: Update?
+        get() = p.getString("update", null)?.split('\n')?.takeIf { it.size == 3 && it[0] == BuildConfig.VERSION_NAME + BuildConfig.TEST_BUILD }?.let { Update(it[1], it[2]) }
+        set(v) = p.edit { if (v == null) remove("update") else putString("update", BuildConfig.VERSION_NAME + BuildConfig.TEST_BUILD + "\n" + v.name + "\n" + v.url) }
 
     var protocol: Protocol
         get() = Protocol.entries.getOrElse(p.getInt("protocol", 0)) { Protocol.AUTO }
