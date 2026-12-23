@@ -189,7 +189,7 @@ fun SettingsScreen(store: Store, account: Boolean, spare: Boolean, go: (Screen) 
         Item(stringResource(R.string.set_scan), stringResource(R.string.set_scan_note), stringResource(R.string.set_scan_do), scan)
         Item(stringResource(R.string.set_protocol), value = protocolName(store.protocol)) { go(Screen.PROTOCOL) }
         Item(stringResource(R.string.set_address), value = store.fixed?.toString() ?: stringResource(R.string.auto)) { go(Screen.ADDRESS) }
-        Item(stringResource(R.string.set_sni), stringResource(R.string.set_sni_note), sniName(store.sni ?: store.lastWay?.sni ?: "ozon.ru")) { go(Screen.SNI) }
+        Item(stringResource(R.string.set_sni), stringResource(R.string.set_sni_note), sniName(store.sni ?: store.lastWay?.takeIf { !it.awg }?.sni ?: "ozon.ru")) { go(Screen.SNI) }
         Item(stringResource(R.string.set_keys), value = stringResource(if (store.postQuantum) R.string.keys_pq_short else R.string.keys_classic)) { go(Screen.KEYS) }
         Item(stringResource(R.string.set_scanner), stringResource(R.string.set_scanner_note)) { go(Screen.SCANNER) }
         Item(stringResource(R.string.set_always), stringResource(R.string.set_always_note), stringResource(R.string.open)) {

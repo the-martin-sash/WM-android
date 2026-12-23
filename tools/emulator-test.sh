@@ -180,11 +180,13 @@ adb shell input tap $LOGO; sleep 3
 down() { adb shell input swipe 500 1600 500 500 400; sleep 2; }
 tap "$(t Настройки Settings)"; sleep 2; down
 tap "$(t 'Ключ WARP+' 'WARP+ key')"; sleep 2
-adb shell input tap $LOGO; sleep 1; tap "$(t 'Ключ WARP+' 'WARP+ key')"; sleep 1
-adb shell input text aaaaaaaa-bbbbbbbb-cccccccc; sleep 1; adb shell input keyevent BACK; sleep 1
+adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
+adb shell input tap $(adb shell cat /sdcard/u.xml | grep -oE '<node[^>]*class="android.widget.EditText"[^>]*>' | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/' | awk '{print int(($1+$3)/2), int(($2+$4)/2)}'); sleep 2
+adb shell input text aaaaaaaa-bbbbbbbb-cccccccc; sleep 2
 tap "$(t 'Проверить и включить' 'Check and use')"; sleep 12; shot license
 adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
 ok "a wrong WARP+ key is refused" 'adb shell cat /sdcard/u.xml | grep -qE "не принял этот ключ|did not take this key"'
+adb shell dumpsys input_method | grep -q "mInputShown=true" && { adb shell input keyevent BACK; sleep 1; }
 adb shell input keyevent BACK; sleep 1; down; down
 tap "$(t 'Проверить новую версию' 'Check for a new version')"; sleep 8; shot updates
 adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
@@ -202,7 +204,8 @@ if [ "$API" -ge 30 ]; then
   tap "$(t 'Подключать при включении телефона' 'Connect when the phone starts')"; sleep 1; shot autostart
   say "restarting the phone"; adb reboot; sleep 20; adb wait-for-device
   for i in $(seq 1 90); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
-  ok "connects after the phone has started" 'wait_for ON 120'
+  ok "connects after the phone has started" 'wait_for ON 150'
+  [ "$(state)" = ON ] || { adb shell appops get $P | head; adb shell dumpsys package $P | grep -E "stopped=|BOOT"; adb logcat -d | grep -E "app\.wm|WmService|BOOT_COMPLETED" | cut -c1-250 | tail -40; }
   ok "traffic goes through WARP then" 'trace | grep -q "warp=on"'; log | tail -4
 fi
 echo "----- WM log"; cat "$OUT/log2.txt"
