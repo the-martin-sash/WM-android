@@ -31,10 +31,19 @@ PY
   [ -n "$xy" ] || { say "no '$1' on the screen"; bad=1; return 1; }
   adb shell input tap $xy
 }
+trace_as() { # the same as another app, by its uid (needs root)
+  printf '%s\n' "(printf 'GET /cdn-cgi/trace HTTP/1.0\r\nHost: www.cloudflare.com\r\n\r\n'; sleep 4) | nc www.cloudflare.com 80" > /tmp/t.sh
+  adb push /tmp/t.sh /data/local/tmp/t.sh >/dev/null; adb shell chmod 755 /data/local/tmp/t.sh
+  adb shell su "$1" sh /data/local/tmp/t.sh 2>&1 | tr -d '\r'
+}
+has_tun() { adb shell ip addr | grep -q "10.255.255.1"; }
 core() { adb shell ps -A 2>/dev/null | grep -c libusque || true; }
 
 adb install -r "$APK" || exit 1
 adb shell appops set $P ACTIVATE_VPN allow
+# no system questions over the screens the test taps on
+adb shell pm grant $P android.permission.POST_NOTIFICATIONS 2>/dev/null
+adb shell dumpsys deviceidle whitelist +$P >/dev/null
 RU=0
 if [ "$API" -ge 33 ]; then adb shell cmd locale set-app-locales $P --user 0 --locales ru-RU; RU=1; fi
 t() { [ $RU = 1 ] && echo "$1" || echo "$2"; }
@@ -45,7 +54,11 @@ wait_for SCAN 60 && { sleep 3; shot scan; }
 ok "connects on the first tap" 'wait_for ON 200'; sleep 2; shot on
 T="$(trace)"; echo "$T" | grep -E '^(HTTP|ip|warp|colo|loc|[Ll]ocation)|rror|nc:'
 ok "another app's traffic goes through WARP" 'echo "$T" | grep -q "warp=on"'
-if adb root >/dev/null 2>&1; then
+for i in $(seq 1 30); do log | grep -q "Spare account: created" && break; sleep 1; done
+ok "makes the spare account through the tunnel" 'log | grep -q "Spare account: created"'
+adb exec-out dumpsys notification --noredact | grep -A25 "pkg=$P" | grep -m2 -E "android.title|usesChrono" || true
+ROOT=0
+if adb root >/dev/null 2>&1; then ROOT=1
   adb wait-for-device; sleep 2
   say "killing usque"; adb shell 'kill -9 $(pidof libusque.so)'
   sleep 6
@@ -70,6 +83,51 @@ ok "no core is left" '[ "$(core)" = 0 ]'
 tap "$(t Подключиться Connect)"
 ok "second connection needs no scan" 'wait_for ON 30'
 adb shell input tap $LOGO; sleep 3
+# --- the pause switch
+if [ "$API" -ge 30 ]; then
+  tap "$(t 'Пауза при обрыве' 'Pause on a lost link')"; PAUSE="$xy"; sleep 1; shot pause-off
+  adb shell input tap $LOGO; ok "connects with the pause off" 'wait_for ON 40'
+  adb shell cmd connectivity airplane-mode enable; sleep 4
+  ok "the apps wait at first" has_tun
+  sleep 10; shot direct
+  ok "after 10 s they go directly" '! has_tun'
+  adb shell input tap $PAUSE; sleep 3; shot paused-again
+  ok "the switch works during a drop" has_tun
+  adb shell cmd connectivity airplane-mode disable
+  ok "connects after it" 'wait_for ON 90'
+  ok "traffic goes through WARP after it" 'trace | grep -q "warp=on"'
+  adb shell input tap $LOGO; sleep 3
+fi
+# --- apps, chosen while connected
+UID_C="$(adb shell dumpsys package com.android.chrome | tr -d '\r' | grep -m1 -oE 'userId=[0-9]+|appId=[0-9]+' | cut -d= -f2)"
+tap "$(t Приложения Apps)"; ROW="$xy"; sleep 2; shot apps-all; adb shell input keyevent BACK; sleep 1
+if [ $ROOT = 1 ] && [ -n "$UID_C" ] && [ "$API" -ge 30 ]; then
+  say "Chrome is uid $UID_C"
+  adb shell input tap $LOGO; ok "connects before the choice of apps" 'wait_for ON 40'
+  adb shell input tap $ROW; sleep 3
+  tap "$(t 'Все, кроме выбранных' 'All except the chosen ones')"; sleep 3
+  tap Chrome; sleep 1; shot apps-except; adb shell input keyevent BACK; sleep 3
+  ok "stays connected" '[ "$(state)" = ON ]'
+  ok "a chosen app goes around" 'trace_as $UID_C | tee /tmp/c | grep -q "warp=off"'; grep -E "^(HTTP|warp)|rror" /tmp/c
+  ok "the others through the tunnel" 'trace | grep -q "warp=on"'
+  adb shell input tap $ROW; sleep 3
+  tap "$(t 'Только выбранные' 'Only the chosen ones')"; sleep 1; shot apps-only; adb shell input keyevent BACK; sleep 3; shot main-only
+  ok "only the chosen app through the tunnel" 'trace_as $UID_C | grep -q "warp=on"'
+  ok "the others around it" 'trace | grep -q "warp=off"'
+  adb shell input tap $ROW; sleep 3
+  tap "$(t 'Все через туннель' 'All through the tunnel')"; sleep 1; adb shell input keyevent BACK; sleep 3
+  ok "all through the tunnel again" 'trace | grep -q "warp=on"'
+  adb shell input tap $LOGO; sleep 3
+fi
+# --- the tile
+if [ "$API" -ge 30 ]; then
+  adb shell cmd statusbar add-tile $P/.WmTile; sleep 1; adb shell cmd statusbar expand-settings; sleep 3
+  adb shell cmd statusbar click-tile $P/.WmTile
+  ok "the tile connects" 'wait_for ON 40'; sleep 1; shot tile
+  adb shell cmd statusbar click-tile $P/.WmTile; sleep 4
+  ok "the tile turns off" '[ -z "$(state)" ] || [ "$(state)" = OFF ]'
+  adb shell cmd statusbar collapse; sleep 2
+fi
 tap "$(t Настройки Settings)"; sleep 2; shot settings
 tap SNI; sleep 2; shot sni; adb shell input keyevent BACK; sleep 1
 tap "$(t 'Обмен ключами' 'Key exchange')"; sleep 2; shot keys
@@ -77,9 +135,10 @@ tap "$(t 'Постквантовый X25519MLKEM768' 'Post-quantum X25519MLKEM76
 tap "$(t 'Сохранить и проверить' 'Save and check')"
 ok "connects with the post-quantum exchange" 'wait_for ON 60'; sleep 1; shot pq
 adb shell input tap $LOGO; sleep 3
+log > "$OUT/log2.txt"
 adb logcat -d > "$OUT/logcat.txt"
 ok "no crash" '! grep -A15 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep "$P"'
-echo "----- WM log"; cat "$OUT/log.txt"
+echo "----- WM log"; cat "$OUT/log2.txt"
 # small copies in the job log
 if python3 -c 'import PIL' 2>/dev/null || pip install -q --break-system-packages pillow; then python3 - "$OUT" <<'PY'
 import base64,glob,io,sys

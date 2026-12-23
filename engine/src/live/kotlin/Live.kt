@@ -46,6 +46,13 @@ fun main(args: Array<String>) {
         s = Scanner(env, account, false, cancel) { if (it.working >= 1) s.takeBest() }
         s.scan(ScanPlan.stages(null)).also { check(it.isNotEmpty()) }.size.toString()
     }
+    step("spare account through our own tunnel") {
+        val (t, _) = Tunnel.open(env, account, ways[0], false, 12_000, cancel)
+        val spare = try { reg.registerVia(Registrar.Road("our tunnel", WarpApi.HOST_NEW, Dialers.socks(t.socks))) } finally { t.stop() }
+        check(spare.deviceId != account.deviceId)
+        Tunnel.open(env, spare, ways[0], false, 12_000, cancel).first.stop()
+        "made and connects"
+    }
     fun through(way: Way, pq: Boolean) {
         val (t, ms) = Tunnel.open(env, account, way, pq, 12_000, cancel)
         try {

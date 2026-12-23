@@ -56,7 +56,7 @@
     <string name="set_way">Последний путь: %1$s</string>
     <string name="set_account">Аккаунт WARP</string>
     <string name="set_new_account">Создать аккаунт заново</string>
-    <string name="set_have_account">Аккаунт есть</string>
+    <string name="set_have_account">Аккаунт есть, запасной создастся после подключения</string>
     <string name="set_no_account">Аккаунта ещё нет, он создастся при первом подключении</string>
     <string name="set_import">Загрузить аккаунт из файла</string>
     <string name="set_import_note">Если регистрация заблокирована</string>
@@ -64,7 +64,7 @@
     <string name="set_log">Журнал подключений</string>
     <string name="set_about">О приложении и лицензии</string>
     <string name="new_account_title">Создать новый аккаунт?</string>
-    <string name="new_account_text">Нынешний аккаунт удалится с телефона. Если регистрация сейчас заблокирована, вы останетесь без подключения.</string>
+    <string name="new_account_text">Нынешний аккаунт удалится с телефона. Если регистрация сейчас заблокирована, подключиться сможет только запасной аккаунт.</string>
     <string name="import_ok">Аккаунт загружен</string>
     <string name="import_bad">В этом файле нет аккаунта WARP MASQUE</string>
     <string name="save_check">Сохранить и проверить</string>
@@ -95,4 +95,22 @@
     <string name="about_onest">Шрифт. SIL Open Font License</string>
     <string name="about_terms">Условия Cloudflare WARP</string>
     <string name="about_licenses">Тексты лицензий</string>
+    <string name="again_direct">Пока интернет идёт напрямую, без туннеля</string>
+    <string name="tile_direct">Без туннеля</string>
+    <string name="apps">Приложения</string>
+    <string name="apps_all">Все через туннель</string>
+    <string name="apps_except">Все, кроме выбранных</string>
+    <string name="apps_only">Только выбранные</string>
+    <string name="apps_all_short">Все через туннель</string>
+    <string name="apps_except_short">Мимо туннеля: %1$d</string>
+    <string name="apps_only_short">Только через туннель: %1$d</string>
+    <string name="apps_find">Найти приложение</string>
+    <string name="apps_loading">Читаю список</string>
+    <string name="apps_none">Ничего не нашлось</string>
+    <string name="apps_empty">Ничего не выбрано, поэтому все приложения идут через туннель</string>
+    <string name="apps_apply">Изменения применятся при выходе с экрана, открытые соединения прервутся</string>
+    <string name="pause">Пауза при обрыве</string>
+    <string name="pause_on">Туннель пропал – интернет ждёт</string>
+    <string name="pause_off">Туннель пропал – идём напрямую</string>
+    <string name="set_have_both">Есть основной и запасной аккаунты</string>
 </resources>

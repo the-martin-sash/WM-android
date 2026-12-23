@@ -1,14 +1,21 @@
 package app.wm.android
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.net.VpnService
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -20,6 +27,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var store: Store
     private var scanNext = false
     private var hasAccount by mutableStateOf(false)
+    private val notify = registerForActivityResult(RequestPermission()) {}
 
     private val permission = registerForActivityResult(StartActivityForResult()) {
         if (it.resultCode == RESULT_OK) Wm.start(this, scanNext)
@@ -34,7 +42,15 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by Wm.state.collectAsState()
             var screen by rememberSaveable { mutableStateOf(Screen.MAIN) }
-            LaunchedEffect(state.stage) { hasAccount = store.account != null }
+            var pause by remember { mutableStateOf(store.pause) }
+            LaunchedEffect(state.stage) {
+                hasAccount = store.account != null
+                if (state.stage == Stage.ON) askOnce()
+            }
+            fun leaveApps() {
+                screen = Screen.MAIN
+                Wm.send(this, WmService.APPS)
+            }
             LaunchedEffect(state.stage, screen) {
                 WindowCompat.getInsetsController(window, window.decorView).run {
                     val dark = screen == Screen.MAIN && state.stage == Stage.ON
@@ -42,12 +58,16 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = !dark
                 }
             }
-            BackHandler(screen != Screen.MAIN) { screen = when (screen) { Screen.SETTINGS -> Screen.MAIN; Screen.LICENSES -> Screen.ABOUT; else -> Screen.SETTINGS } }
+            BackHandler(screen != Screen.MAIN) { if (screen == Screen.APPS) leaveApps() else screen = when (screen) { Screen.SETTINGS -> Screen.MAIN; Screen.LICENSES -> Screen.ABOUT; else -> Screen.SETTINGS } }
             WmTheme {
                 when (screen) {
-                    Screen.MAIN -> MainScreen(state, !hasAccount, ::press, { screen = Screen.SETTINGS }, ::pickFile)
+                    Screen.MAIN -> MainScreen(
+                        state, !hasAccount, appsSummary(store.appsInUse, store.apps.size), pause, ::press, { screen = Screen.SETTINGS }, ::pickFile,
+                        onApps = { screen = Screen.APPS }, onPause = { pause = it; store.pause = it }
+                    )
+                    Screen.APPS -> AppsScreen(store, ::leaveApps)
                     Screen.SETTINGS -> SettingsScreen(
-                        store, hasAccount, { screen = it },
+                        store, hasAccount, store.spare != null, { screen = it },
                         scan = { screen = Screen.MAIN; connect(scan = true) },
                         newAccount = { store.account = null; hasAccount = false; screen = Screen.MAIN; connect() },
                         import = ::pickFile
@@ -66,6 +86,18 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // the user is looking: don't wait for the next attempt
         if (Wm.state.value.stage == Stage.FAIL || Wm.state.value.stage == Stage.AGAIN) Wm.send(this, WmService.KICK)
+    }
+
+    /**
+     * After the first connection: may WM show its notification; the next time:
+     * may it work with the screen off. One question at a time, each only once.
+     */
+    private fun askOnce() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && store.firstTime("notify")) {
+            notify.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else if (!getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName) && store.firstTime("battery")) {
+            try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
+        }
     }
 
     private fun press() {

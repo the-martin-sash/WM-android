@@ -57,7 +57,7 @@
     <string name="set_way">Last used: %1$s</string>
     <string name="set_account">WARP account</string>
     <string name="set_new_account">Create a new account</string>
-    <string name="set_have_account">There is an account</string>
+    <string name="set_have_account">There is an account, the spare one is made after a connection</string>
     <string name="set_no_account">No account yet, it is created on the first connection</string>
     <string name="set_import">Load an account from a file</string>
     <string name="set_import_note">If registration is blocked</string>
@@ -65,7 +65,7 @@
     <string name="set_log">Connection log</string>
     <string name="set_about">About and licences</string>
     <string name="new_account_title">Create a new account?</string>
-    <string name="new_account_text">The present account will be deleted from the phone. If registration is blocked now, you will be left without a connection.</string>
+    <string name="new_account_text">The present account will be deleted from the phone. If registration is blocked now, only a spare account can connect.</string>
     <string name="import_ok">The account is loaded</string>
     <string name="import_bad">There is no WARP MASQUE account in this file</string>
     <string name="save_check">Save and check</string>
@@ -96,4 +96,22 @@
     <string name="about_onest">Font. SIL Open Font License</string>
     <string name="about_terms">Cloudflare WARP terms</string>
     <string name="about_licenses">Licence texts</string>
+    <string name="again_direct">For now the internet goes directly, without the tunnel</string>
+    <string name="tile_direct">Without the tunnel</string>
+    <string name="apps">Apps</string>
+    <string name="apps_all">All through the tunnel</string>
+    <string name="apps_except">All except the chosen ones</string>
+    <string name="apps_only">Only the chosen ones</string>
+    <string name="apps_all_short">All through the tunnel</string>
+    <string name="apps_except_short">Around the tunnel: %1$d</string>
+    <string name="apps_only_short">Only through the tunnel: %1$d</string>
+    <string name="apps_find">Find an app</string>
+    <string name="apps_loading">Reading the list</string>
+    <string name="apps_none">Nothing found</string>
+    <string name="apps_empty">Nothing is chosen, so all apps go through the tunnel</string>
+    <string name="apps_apply">Changes apply when you leave this screen, open connections are cut</string>
+    <string name="pause">Pause on a lost link</string>
+    <string name="pause_on">No tunnel – the internet waits</string>
+    <string name="pause_off">No tunnel – go directly</string>
+    <string name="set_have_both">There is a main and a spare account</string>
 </resources>

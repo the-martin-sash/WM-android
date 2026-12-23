@@ -35,7 +35,7 @@ import app.wm.android.*
 import app.wm.android.R
 import app.wm.core.Net
 
-enum class Screen { MAIN, SETTINGS, SNI, KEYS, LOG, ABOUT, LICENSES }
+enum class Screen { MAIN, SETTINGS, SNI, KEYS, LOG, ABOUT, LICENSES, APPS }
 
 @Composable
 private fun Page(title: String, back: () -> Unit, bottom: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
@@ -71,7 +71,7 @@ private fun Item(title: String, note: String? = null, value: String? = null, onC
 }
 
 @Composable
-fun SettingsScreen(store: Store, account: Boolean, go: (Screen) -> Unit, scan: () -> Unit, newAccount: () -> Unit, import: () -> Unit) {
+fun SettingsScreen(store: Store, account: Boolean, spare: Boolean, go: (Screen) -> Unit, scan: () -> Unit, newAccount: () -> Unit, import: () -> Unit) {
     val c = LocalContext.current
     var ask by rememberSaveable { mutableStateOf(false) }
     Page(stringResource(R.string.settings), { go(Screen.MAIN) }) {
@@ -86,7 +86,7 @@ fun SettingsScreen(store: Store, account: Boolean, go: (Screen) -> Unit, scan: (
             Text(stringResource(R.string.set_way, "${w.transport}, ${w.endpoint}"), Modifier.padding(top = 12.dp), Quiet, style = Small)
         }
         Head(R.string.set_account)
-        Item(stringResource(R.string.set_new_account), stringResource(if (account) R.string.set_have_account else R.string.set_no_account)) { ask = true }
+        Item(stringResource(R.string.set_new_account), stringResource(when { !account -> R.string.set_no_account; spare -> R.string.set_have_both; else -> R.string.set_have_account })) { ask = true }
         Item(stringResource(R.string.set_import), stringResource(R.string.set_import_note), onClick = import)
         Head(R.string.set_help)
         Item(stringResource(R.string.set_log)) { go(Screen.LOG) }

@@ -25,8 +25,11 @@ data class UiState(
     val classicInstead: Boolean = false,
     /** FAIL, AGAIN: the phone is on mobile data. */
     val cellular: Boolean = false,
-    /** AGAIN: a whole round of attempts has failed; WIFI: the VPN is up and holds the apps. */
+    /** AGAIN: a whole round of attempts has failed. */
     val hint: Boolean = false,
+    /** The link was there and is gone: the apps wait (paused) or go around the tunnel (direct). */
+    val paused: Boolean = false,
+    val direct: Boolean = false,
     /** FAIL: there is no account yet. */
     val noAccount: Boolean = false,
     /** OFF: another VPN app took over. */

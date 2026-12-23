@@ -8,9 +8,12 @@ import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -43,7 +46,10 @@ import kotlinx.coroutines.delay
 private const val TERMS = "https://www.cloudflare.com/application/terms/"
 
 @Composable
-fun MainScreen(s: UiState, firstRun: Boolean, onPress: () -> Unit, onSettings: () -> Unit, onImport: () -> Unit) {
+fun MainScreen(
+    s: UiState, firstRun: Boolean, apps: String, pause: Boolean,
+    onPress: () -> Unit, onSettings: () -> Unit, onImport: () -> Unit, onApps: () -> Unit, onPause: (Boolean) -> Unit
+) {
     val on = s.stage == Stage.ON
     val back by animateColorAsState(
         when (s.stage) {
@@ -65,20 +71,46 @@ fun MainScreen(s: UiState, firstRun: Boolean, onPress: () -> Unit, onSettings: (
                 IconButton(onSettings, Modifier.size(48.dp)) { Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings), Modifier.size(26.dp), ink) }
             }
             Column(
-                Modifier.padding(horizontal = 28.dp).fillMaxWidth().heightIn(min = 150.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                Modifier.padding(horizontal = 28.dp).fillMaxWidth().heightIn(min = 130.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
                 Arrangement.spacedBy(12.dp, Alignment.Bottom), Alignment.CenterHorizontally
             ) {
                 val (title, text) = words(s)
                 Text(title, color = ink, style = Title, textAlign = TextAlign.Center)
                 Text(text, color = ink, style = Body, textAlign = TextAlign.Center)
             }
-            LogoButton(s.stage, disc, mark, (full * .36f).coerceIn(150.dp, 240.dp), onPress)
+            LogoButton(s.stage, disc, mark, (full - 520.dp).coerceIn(150.dp, 240.dp), onPress)
             Column(
-                Modifier.padding(horizontal = 28.dp).fillMaxWidth().heightIn(min = 172.dp).padding(bottom = 28.dp),
+                Modifier.padding(horizontal = 28.dp).fillMaxWidth().heightIn(min = 146.dp),
                 Arrangement.spacedBy(14.dp, Alignment.Bottom), Alignment.CenterHorizontally
             ) { Below(s, ink, firstRun, onImport) }
+            Column(Modifier.padding(horizontal = 28.dp).padding(top = 8.dp, bottom = 12.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onApps).heightIn(min = 56.dp),
+                    Arrangement.spacedBy(16.dp), Alignment.CenterVertically
+                ) {
+                    TwoLines(stringResource(R.string.apps), apps, ink)
+                    Icon(painterResource(R.drawable.ic_next), null, Modifier.size(24.dp), ink)
+                }
+                Row(
+                    Modifier.fillMaxWidth().toggleable(pause, role = Role.Switch, onValueChange = onPause).heightIn(min = 56.dp),
+                    Arrangement.spacedBy(16.dp), Alignment.CenterVertically
+                ) {
+                    TwoLines(stringResource(R.string.pause), stringResource(if (pause) R.string.pause_on else R.string.pause_off), ink)
+                    Box(
+                        Modifier.size(54.dp, 32.dp).clip(RoundedCornerShape(16.dp)).background(if (pause) ink else Color.Transparent)
+                            .border(2.dp, ink, RoundedCornerShape(16.dp)).padding(5.dp),
+                        if (pause) Alignment.CenterEnd else Alignment.CenterStart
+                    ) { Box(Modifier.size(22.dp).clip(CircleShape).background(if (pause) back else ink)) }
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun RowScope.TwoLines(title: String, note: String, ink: Color) = Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+    Text(title, color = ink, style = Strong)
+    Text(note, color = ink, style = Small)
 }
 
 @Composable
@@ -92,7 +124,7 @@ private fun words(s: UiState): Pair<String, String> = when (s.stage) {
         else -> stringResource(R.string.try_next, s.attempt)
     }
     Stage.ON -> stringResource(R.string.on) to stringResource(if (s.classicInstead) R.string.on_classic else R.string.on_text)
-    Stage.AGAIN -> stringResource(R.string.again) to stringResource(R.string.again_paused)
+    Stage.AGAIN -> stringResource(R.string.again) to stringResource(if (s.direct) R.string.again_direct else R.string.again_paused)
     Stage.FAIL -> stringResource(R.string.fail) to stringResource(
         when { s.noAccount -> R.string.fail_account; s.cellular -> R.string.fail_mobile; else -> R.string.fail_other }
     )
@@ -166,7 +198,7 @@ private fun ColumnScope.Below(s: UiState, ink: Color, firstRun: Boolean, onImpor
         Stage.WIFI -> BigButton(stringResource(R.string.wifi_open)) {
             // Any plain page is turned into the sign-in page. While the tunnel is being
             // restored the browser has no internet: Android's Wi-Fi settings have the page too
-            open(if (s.hint) Intent(Settings.ACTION_WIFI_SETTINGS) else Intent(Intent.ACTION_VIEW, Uri.parse("http://neverssl.com/")))
+            open(if (s.paused) Intent(Settings.ACTION_WIFI_SETTINGS) else Intent(Intent.ACTION_VIEW, Uri.parse("http://neverssl.com/")))
         }
         Stage.FAIL -> when {
             s.noAccount -> {

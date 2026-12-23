@@ -15,6 +15,8 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+enum class AppsMode { ALL, EXCEPT, ONLY }
+
 /** Settings, the WARP account and the ways that worked. */
 class Store(context: Context) {
     private val p = context.getSharedPreferences("wm", Context.MODE_PRIVATE)
@@ -25,6 +27,25 @@ class Store(context: Context) {
             if (v == null) remove("account") else putString("account", Vault.seal(v.toText()))
             putLong("account_at", System.currentTimeMillis())
         }
+    /** The second account: made through the tunnel, used when Cloudflare turns the first one down. */
+    var spare: Account?
+        get() = p.getString("spare", null)?.let { Vault.open(it) }?.let { Account.parseOrNull(it) }
+        set(v) = p.edit(commit = true) { if (v == null) remove("spare") else putString("spare", Vault.seal(v.toText())) }
+
+    /** The spare account becomes the main one; false when there is none. */
+    fun useSpare(): Boolean {
+        val s = spare ?: return false
+        account = s
+        spare = null
+        spareTriedAt = 0
+        return true
+    }
+
+    /** When making the spare account was last tried: once a day is enough if Cloudflare refuses. */
+    var spareTriedAt: Long
+        get() = p.getLong("spare_tried", 0)
+        set(v) = p.edit { putLong("spare_tried", v) }
+
     val accountAgeMs: Long get() = System.currentTimeMillis() - p.getLong("account_at", 0)
 
     /** The user's own site name; "" = Cloudflare's; null = WM decides. */
@@ -35,6 +56,23 @@ class Store(context: Context) {
     var postQuantum: Boolean
         get() = p.getBoolean("pq", false)
         set(v) = p.edit { putBoolean("pq", v) }
+
+    /** The link is gone: true = the apps wait, false = after 10 s they go around the tunnel. */
+    var pause: Boolean
+        get() = p.getBoolean("pause", true)
+        set(v) = p.edit { putBoolean("pause", v) }
+
+    var appsMode: AppsMode
+        get() = AppsMode.entries.getOrElse(p.getInt("apps_mode", 0)) { AppsMode.ALL }
+        set(v) = p.edit { putInt("apps_mode", v.ordinal) }
+    var apps: Set<String>
+        get() = p.getStringSet("apps", null)?.toSet() ?: emptySet()
+        set(v) = p.edit { putStringSet("apps", v) }
+    /** With nothing chosen all apps use the tunnel, whatever the mode. */
+    val appsInUse: AppsMode get() = if (apps.isEmpty()) AppsMode.ALL else appsMode
+
+    /** A question to the user that is asked only once; true the first time. */
+    fun firstTime(what: String): Boolean = !p.getBoolean("asked_$what", false).also { if (!it) p.edit { putBoolean("asked_$what", true) } }
 
     /** The way used last, for the settings screen. */
     val lastWay: Way? get() = p.getString("last", null)?.let { Way.listFromText(it) }?.firstOrNull()
