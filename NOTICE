@@ -5,7 +5,7 @@ Parts taken from Trames (github.com/the-martin-sash/Trames, AGPL-3.0), a fork of
 SlipNet (AGPL-3.0), and changed in December 2026:
   engine: MiniJson, Socks5Socket, SocksCheck, Account (MasqueConf), the WARP
           registration requests, the MASQUE scanner, starting the core programs
-  awg-helper: the AmneziaWG program, unchanged; QuicInitial, the WARP scanner for it
+  awg-helper: the AmneziaWG program, without listening to routes; QuicInitial, the WARP scanner for it
   app:    Hev and hev_jni.c, account encryption with the Android Keystore
   tools:  build scripts and patches for usque and opera-proxy
 

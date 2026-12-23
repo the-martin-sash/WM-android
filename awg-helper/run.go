@@ -22,6 +22,12 @@ type Tunnel struct {
 	tnet *netstack.Net
 }
 
+// appBind hides the type of the default bind. For that one the device listens
+// to route changes, which SELinux forbids apps on newer Android versions, and
+// the tunnel does not start ("device up: permission denied"). WM reconnects on
+// a network change itself.
+type appBind struct{ conn.Bind }
+
 func logLevel(s string) int {
 	switch strings.ToLower(s) {
 	case "verbose", "debug":
@@ -58,7 +64,7 @@ func startTunnel(c *Config, bind conn.Bind) (*Tunnel, error) {
 		return nil, fmt.Errorf("netstack: %w", err)
 	}
 	if bind == nil {
-		bind = conn.NewDefaultBind()
+		bind = appBind{conn.NewDefaultBind()}
 	}
 	dev := device.NewDevice(tunDev, bind, device.NewLogger(logLevel(c.LogLevel), "awg: "))
 	devConf, err := deviceUAPI(c.PrivateKey, c.AWG)

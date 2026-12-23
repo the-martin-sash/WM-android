@@ -126,12 +126,13 @@ fi
 # --- MASQUE blocked altogether
 block() { for n in 162.159.198.0/24 162.159.199.0/24; do adb shell iptables -w "$1" OUTPUT -d $n -j DROP; done; }
 if [ $ROOT = 1 ] && [ "$API" -ge 30 ]; then
+  log > "$OUT/log.txt"
   block -I
   adb shell input tap $LOGO; T0=$(date +%s)
   ok "falls back to AmneziaWG" 'wait_for ON 240 && log | grep "Connected:" | tail -1 | grep -q AmneziaWG'
   say "it took $(($(date +%s) - T0)) s"; sleep 1; shot awg
   ok "traffic goes through WARP over AmneziaWG" 'trace | grep -q "warp=on"'
-  adb shell input tap $LOGO; sleep 3; adb shell input tap $LOGO
+  log | grep -vE "Scan: "; adb shell input tap $LOGO; sleep 3; adb shell input tap $LOGO
   ok "the next time AmneziaWG is the first" 'wait_for ON 30'
   block -D
   adb shell input keyevent HOME; sleep 2; adb shell am start -n $P/.MainActivity >/dev/null
@@ -148,7 +149,7 @@ tap HTTP/2; sleep 1; tap "$(t Начать Start)"; sleep 22; shot scanner-h2
 tap AmneziaWG; sleep 1; tap "$(t Начать Start)"; sleep 20; shot scanner-awg
 ok "the scanner finds AmneziaWG addresses" tap_first; sleep 1
 tap "$(t 'Подключиться через этот' 'Connect through this one')"
-ok "connects through the chosen address" 'wait_for ON 60 && log | grep "Connected:" | tail -1 | grep -qF "AmneziaWG $name"'; sleep 1; shot awg-manual
+ok "connects through the chosen address" 'wait_for ON 60 && log | grep "Connected:" | tail -1 | grep -qF "AmneziaWG $name"'; log | grep -v "Scan: " | tail -20; sleep 1; shot awg-manual
 tap "$(t Настройки Settings)"; sleep 2; shot settings-manual
 tap "$(t 'Адрес и порт' 'Address and port')"; sleep 1; shot address; adb shell input keyevent BACK; sleep 1
 tap "$(t Протокол Protocol)"; sleep 1; shot protocol; adb shell input keyevent BACK; sleep 1
