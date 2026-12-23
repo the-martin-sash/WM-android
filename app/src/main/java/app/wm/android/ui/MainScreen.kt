@@ -60,7 +60,7 @@ fun MainScreen(s: UiState, firstRun: Boolean, onPress: () -> Unit, onSettings: (
     BoxWithConstraints(Modifier.fillMaxSize().background(back).systemBarsPadding()) {
         val full = maxHeight
         // a large font on a small screen: the page scrolls instead of being cut
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = full), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = full), Arrangement.SpaceBetween, Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp, end = 16.dp), horizontalArrangement = Arrangement.End) {
                 IconButton(onSettings, Modifier.size(48.dp)) { Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings), Modifier.size(26.dp), ink) }
             }
