@@ -202,7 +202,9 @@ adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 3; adb shell input t
 if [ "$API" -ge 30 ]; then
   tap "$(t Настройки Settings)"; sleep 2
   tap "$(t 'Подключать при включении телефона' 'Connect when the phone starts')"; sleep 1; shot autostart
-  say "restarting the phone"; adb reboot; sleep 20; adb wait-for-device
+  adb shell appops get $P ACTIVATE_VPN
+  # as the power menu does it; "adb reboot" skips the shutdown, and Android loses what it has not written yet
+  say "restarting the phone"; adb shell svc power reboot; sleep 25; adb wait-for-device
   for i in $(seq 1 90); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
   ok "connects after the phone has started" 'wait_for ON 150'
   [ "$(state)" = ON ] || { adb shell appops get $P | head; adb shell dumpsys package $P | grep -E "stopped=|BOOT"; adb logcat -d | grep -E "app\.wm|WmService|BOOT_COMPLETED" | cut -c1-250 | tail -40; }
