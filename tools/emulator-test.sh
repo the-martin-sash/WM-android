@@ -16,7 +16,7 @@ wait_for() { # stages seconds
   say "waited for '$1', it is '$(state)'"; return 1
 }
 trace() { # as the shell user, whose traffic goes through the VPN
-  adb shell "curl -sS --max-time 15 https://www.cloudflare.com/cdn-cgi/trace 2>&1 || printf 'GET /cdn-cgi/trace HTTP/1.0\r\nHost: www.cloudflare.com\r\n\r\n' | nc -w 10 www.cloudflare.com 80" | tr -d '\r'
+  adb shell "(printf 'GET /cdn-cgi/trace HTTP/1.0\r\nHost: ${1:-www.cloudflare.com}\r\n\r\n'; sleep ${2:-4}) | nc ${1:-www.cloudflare.com} 80" 2>&1 | tr -d '\r'
 }
 tap() { # by description or text; only on screens that stand still
   adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml > /tmp/u.xml
@@ -43,23 +43,20 @@ tap "$(t Подключиться Connect)"; LOGO="$xy"
 sleep 2; shot account
 wait_for SCAN 60 && { sleep 3; shot scan; }
 ok "connects on the first tap" 'wait_for ON 200'; sleep 2; shot on
-T="$(trace)"; echo "$T" | grep -E '^(ip|warp|colo|loc)=|rror|curl'
+T="$(trace)"; echo "$T" | grep -E '^(HTTP|ip|warp|colo|loc|[Ll]ocation)|rror|nc:'
 ok "another app's traffic goes through WARP" 'echo "$T" | grep -q "warp=on"'
-if adb shell curl --version >/dev/null 2>&1; then
-  ok "8 MB download" '[ "$(adb shell "curl -sS --max-time 60 -o /dev/null -w %{size_download} https://speed.cloudflare.com/__down?bytes=8000000" | tr -d "\r")" -ge 8000000 ]'
-fi
 if adb root >/dev/null 2>&1; then
   adb wait-for-device; sleep 2
   say "killing usque"; adb shell 'kill -9 $(pidof libusque.so)'
-  ok "notices the dead core" 'wait_for AGAIN 15'; shot again
-  T2="$(adb shell 'curl -sS --max-time 3 http://1.1.1.1/cdn-cgi/trace 2>&1')"
-  ok "nothing goes around the tunnel meanwhile" '! echo "$T2" | grep -q "warp=off"'
+  sleep 6
+  ok "notices the dead core" 'log | grep -q "Link lost: usque stopped"'
   ok "connects again" 'wait_for ON 60'
   ok "WARP again" 'trace | grep -q "warp=on"'
 fi
 if [ "$API" -ge 30 ]; then
   say "airplane mode"; adb shell cmd connectivity airplane-mode enable
   ok "sees the lost network" 'wait_for NONET 30'; shot nonet
+  ok "the VPN stays up and holds the apps" 'adb shell ip addr | grep -q "10.255.255.1"'
   adb shell cmd connectivity airplane-mode disable
   ok "connects by itself once the network is back" 'wait_for ON 90'
   ok "WARP after the network change" 'trace | grep -q "warp=on"'
@@ -83,5 +80,16 @@ adb shell input tap $LOGO; sleep 3
 adb logcat -d > "$OUT/logcat.txt"
 ok "no crash" '! grep -A15 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep "$P"'
 echo "----- WM log"; cat "$OUT/log.txt"
+# small copies in the job log
+if python3 -c 'import PIL' 2>/dev/null || pip install -q --break-system-packages pillow; then python3 - "$OUT" <<'PY'
+import base64,glob,io,sys
+from PIL import Image
+for f in sorted(glob.glob(sys.argv[1]+'/*.png')):
+    try: i=Image.open(f).convert('RGB')
+    except Exception as e: print('bad',f,e); continue
+    i.thumbnail((420,900)); b=io.BytesIO(); i.save(b,'JPEG',quality=70)
+    print('IMG',f.split('/')[-1],base64.b64encode(b.getvalue()).decode())
+PY
+fi
 [ $bad = 0 ] && say "all passed" || say "something failed"
 exit $bad

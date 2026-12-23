@@ -60,7 +60,7 @@ class EngineTest {
         assertEquals(16, s[0].size)
         assertEquals(16, s[0].distinct().size)
         assertEquals(listOf("ozon.ru", "ozon.ru", "wb.ru", "wb.ru"), s[0].take(4).map { it.sni })
-        assertTrue(s[1].all { it.http2 && it.port == 443 })
+        assertTrue(s[1].all { it.http2 && it.port == 443 && it.host.endsWith(".2") })
         assertEquals("", s[2][0].sni)
         val own = ScanPlan.stages("example.org")
         assertEquals(2, own.size)
@@ -81,7 +81,7 @@ class EngineTest {
         val s = Ladder.steps(listOf(best), null).map { it.way }
         assertEquals(best, s[0])
         assertEquals(Way(false, "162.159.199.1", 443, "wb.ru"), s[1])
-        assertEquals(Way(true, "162.159.199.1", 443, "wb.ru"), s[2])
+        assertEquals(Way(true, "162.159.198.2", 443, "wb.ru"), s[2])
         assertEquals(s.size, s.distinct().size)
         assertTrue(Ladder.steps(listOf(best), "a.ru").all { it.way.sni == "a.ru" })
         assertEquals("ozon.ru", Ladder.steps(emptyList(), null)[0].way.sni)
@@ -138,7 +138,7 @@ class EngineTest {
         val dir = java.nio.file.Files.createTempDirectory("wm").toFile()
         fun script(name: String, text: String) = java.io.File(dir, name).apply { writeText("#!/bin/sh\n$text\n"); setExecutable(true) }
         script("good", "echo hi; echo READY; exec sleep 30")
-        script("bad", "echo '2026/12/23 10:00:00 Failed to connect tunnel: tls: access denied'; exit 1")
+        script("bad", "echo '2026/12/23 10:00:00 UTC Failed to connect tunnel: tls: access denied'; exit 1")
         script("slow", "exec sleep 30")
         val env = Env(dir, dir)
         val c = Core.start(env, "good", emptyList(), emptyMap(), "READY", 3_000, Cancel())

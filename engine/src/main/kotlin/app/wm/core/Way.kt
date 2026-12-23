@@ -34,6 +34,8 @@ data class Way(val http2: Boolean, val host: String, val port: Int, val sni: Str
 object ScanPlan {
     /** Over HTTP/3 only these four of Cloudflare's MASQUE addresses answer. */
     val HOSTS = listOf("162.159.198.1", "162.159.199.1", "162.159.198.2", "162.159.199.2")
+    /** Over HTTP/2 the .1 ones do not take MASQUE; checked with every name, December 2026. */
+    val HOSTS_H2 = HOSTS.filter { it.endsWith(".2") }
     val PORTS = listOf(443, 8443)
     /** Checked only in a scan the user starts: these often fail on mobile networks. */
     val EXTRA_PORTS = listOf(4500, 500, 1701, 2408)
@@ -49,11 +51,11 @@ object ScanPlan {
         // Every (SNI, port) pair on the first address, then on the next ones: a
         // pair that is let through shows up early
         val h3 = HOSTS.flatMap { h -> names.flatMap { n -> ports.map { p -> Way(false, h, p, n) } } }
-        val h2 = HOSTS.flatMap { h -> names.map { n -> Way(true, h, 443, n) } }
+        val h2 = HOSTS_H2.flatMap { h -> names.map { n -> Way(true, h, 443, n) } }
         val out = arrayListOf(h3, h2)
         if (sni == null) {
             out += HOSTS.flatMap { h -> PORTS.map { p -> Way(false, h, p, "") } }
-            out += HOSTS.take(2).map { h -> Way(true, h, 443, "") }
+            out += HOSTS_H2.map { h -> Way(true, h, 443, "") }
         }
         return out
     }

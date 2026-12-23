@@ -38,9 +38,10 @@ class Core private constructor(private val name: String, private val process: Pr
     private fun kill() = try { process.destroyForcibly() } catch (_: NoSuchMethodError) { process.destroy() }
 
     fun lastLine(): String = synchronized(lines) {
+        val lines = lines.filter { "receive buffer size" !in it && it.isNotBlank() }
         val l = lines.lastOrNull { it.contains("ailed") || it.contains("rror") || it.contains("CRITICAL") } ?: lines.lastOrNull()
         // usque's own date in front is of no use
-        l?.replace(Regex("^\\d{4}/\\d\\d/\\d\\d \\d\\d:\\d\\d:\\d\\d "), "")?.take(200) ?: "no output"
+        l?.replace(Regex("^\\d{4}/\\d\\d/\\d\\d \\d\\d:\\d\\d:\\d\\d (UTC )?"), "")?.take(200) ?: "no output"
     }
 
     fun stop() {

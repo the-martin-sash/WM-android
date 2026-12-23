@@ -224,6 +224,7 @@ class WmService : VpnService() {
         private fun network(): NetInfo {
             var waited = 0
             while (true) {
+                watch.refresh()
                 val n = watch.current
                 if (n != null && !n.captive) return n
                 // the first answer about the network takes a moment
@@ -334,6 +335,7 @@ class WmService : VpnService() {
             while (true) {
                 val awake = power.isInteractive
                 round.sleep(if (awake) 1_000 else 3_000)
+                watch.refresh()
                 val now = SystemClock.elapsedRealtime()
                 if (!t.core.alive) return "usque stopped: ${t.core.lastLine()}"
                 // usque restores short breaks itself

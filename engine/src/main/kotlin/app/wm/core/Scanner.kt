@@ -122,7 +122,7 @@ object Ladder {
         val out = known.map { Step(it, 12_000) } + listOf(
             Step(Way(false, host, 443, name), 12_000),
             Step(Way(false, host, 8443, name), 12_000),
-            Step(Way(true, host, 443, name), 12_000)
+            Step(Way(true, if (host in ScanPlan.HOSTS && host !in ScanPlan.HOSTS_H2) ScanPlan.HOSTS_H2[0] else host, 443, name), 12_000)
         ) + ScanPlan.HOSTS.filter { it != host }.map { Step(Way(false, it, 443, name), 7_000) }
         return out.distinctBy { it.way }
     }
