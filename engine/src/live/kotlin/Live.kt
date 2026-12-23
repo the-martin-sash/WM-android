@@ -21,7 +21,8 @@ fun main(args: Array<String>) {
     step("road: Opera") { reg.viaOpera().ipv4 }
     step("wrong name in the certificate is refused") {
         try {
-            Http.request("GET", "example.com", "/", Dialers.direct(WarpApi.NEW_ADDRESSES[0]))
+            val name = "wrong.host.badssl.com"
+            Http.request("GET", name, "/", Dialers.direct(java.net.InetAddress.getByName(name).hostAddress))
         } catch (e: javax.net.ssl.SSLException) {
             return@step e.message.orEmpty().take(80)
         }
@@ -29,6 +30,11 @@ fun main(args: Array<String>) {
     }
 
     var ways = emptyList<Way>()
+    // HTTP/2 is pickier about the name than HTTP/3: shown, not counted
+    for (h in ScanPlan.HOSTS) for (n in listOf("", "ozon.ru", "wb.ru", "cloudflare.com", "www.cloudflare.com")) {
+        val w = Way(true, h, 443, n)
+        println("        " + w.label + ": " + try { Tunnel.open(env, account, w, false, 3_000, cancel).also { it.first.stop() }.second.toString() + " ms" } catch (e: Exception) { e.message?.takeLast(60) })
+    }
     step("first scan") {
         var last = ScanProgress(0, 0, 0)
         ways = Scanner(env, account, false, cancel) { last = it }.scan(ScanPlan.stages(null))

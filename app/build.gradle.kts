@@ -62,6 +62,8 @@ android {
         jniLibs {
             // usque and opera-proxy are programs: they have to be files on disk
             useLegacyPackaging = true
+            // a 32-bit x86 phone would get the app without its programs
+            excludes += "lib/x86/**"
             keepDebugSymbols += setOf("**/libusque.so", "**/libopera.so")
         }
     }
