@@ -8,10 +8,30 @@ import android.net.VpnService
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /** WM's button among the quick settings. */
 class WmTile : TileService() {
-    override fun onStartListening() = draw()
+    private var watching: Job? = null
+
+    // The panel may stay open while WM connects: the tile follows the state meanwhile
+    override fun onStartListening() {
+        watching?.cancel()
+        watching = CoroutineScope(Dispatchers.Main).launch { Wm.state.collect { draw() } }
+    }
+
+    override fun onStopListening() {
+        watching?.cancel()
+        watching = null
+    }
+
+    override fun onDestroy() {
+        watching?.cancel()
+        super.onDestroy()
+    }
 
     private fun draw() {
         val t = qsTile ?: return

@@ -106,7 +106,10 @@ if [ $ROOT = 1 ] && [ -n "$UID_C" ] && [ "$API" -ge 30 ]; then
   adb shell input tap $LOGO; ok "connects before the choice of apps" 'wait_for ON 40'
   adb shell input tap $ROW; sleep 3
   tap "$(t 'Все, кроме выбранных' 'All except the chosen ones')"; sleep 3
-  tap Chrome; sleep 1; shot apps-except; adb shell input keyevent BACK; sleep 3
+  tap "$(t 'Найти приложение' 'Find an app')"; sleep 1; adb shell input text chrome; sleep 2
+  tap Chrome; sleep 1; shot apps-except
+  adb shell input keyevent BACK; sleep 1 # the keyboard
+  adb shell input keyevent BACK; sleep 3
   ok "stays connected" '[ "$(state)" = ON ]'
   ok "a chosen app goes around" 'trace_as $UID_C | tee /tmp/c | grep -q "warp=off"'; grep -E "^(HTTP|warp)|rror" /tmp/c
   ok "the others through the tunnel" 'trace | grep -q "warp=on"'
@@ -123,7 +126,7 @@ fi
 if [ "$API" -ge 30 ]; then
   adb shell cmd statusbar add-tile $P/.WmTile; sleep 1; adb shell cmd statusbar expand-settings; sleep 3
   adb shell cmd statusbar click-tile $P/.WmTile
-  ok "the tile connects" 'wait_for ON 40'; sleep 1; shot tile
+  ok "the tile connects" 'wait_for ON 40'; sleep 2; shot tile
   adb shell cmd statusbar click-tile $P/.WmTile; sleep 4
   ok "the tile turns off" '[ -z "$(state)" ] || [ "$(state)" = OFF ]'
   adb shell cmd statusbar collapse; sleep 2
