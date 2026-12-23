@@ -30,8 +30,8 @@ fun main(args: Array<String>) {
     }
 
     var ways = emptyList<Way>()
-    // HTTP/2 is pickier about the name than HTTP/3: shown, not counted
-    for (h in ScanPlan.HOSTS) for (n in listOf("", "ozon.ru", "wb.ru", "cloudflare.com", "www.cloudflare.com")) {
+    // Over HTTP/2 only the .2 addresses took MASQUE in December 2026: shown, in case it changes
+    for (h in ScanPlan.HOSTS) for (n in listOf("", "ozon.ru")) {
         val w = Way(true, h, 443, n)
         println("        " + w.label + ": " + try { Tunnel.open(env, account, w, false, 3_000, cancel).also { it.first.stop() }.second.toString() + " ms" } catch (e: Exception) { e.message?.takeLast(60) })
     }
@@ -59,7 +59,7 @@ fun main(args: Array<String>) {
         }
     }
     val host = ways.firstOrNull()?.host ?: ScanPlan.HOSTS[0]
-    for (w in listOf(Way(false, host, 443, "ozon.ru"), Way(false, host, 8443, "wb.ru"), Way(true, host, 443, "ozon.ru"), Way(false, host, 443, "")))
+    for (w in listOf(Way(false, host, 443, "ozon.ru"), Way(false, host, 8443, "wb.ru"), Way(true, ScanPlan.HOSTS_H2[0], 443, "ozon.ru"), Way(false, host, 443, "")))
         step("tunnel: ${w.label}") { through(w, false); "P-256" }
     step("tunnel with the post-quantum key exchange") { through(Way(false, host, 443, "ozon.ru"), true); "X25519MLKEM768 offered" }
     step("a dead address fails in time") {

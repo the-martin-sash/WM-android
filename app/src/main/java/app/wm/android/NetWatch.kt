@@ -23,6 +23,11 @@ class NetWatch(context: Context, private val changed: () -> Unit) {
         private set
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
+        // before Android 8 the capabilities don't come by themselves
+        override fun onAvailable(network: Network) {
+            cm.getNetworkCapabilities(network)?.let { onCapabilitiesChanged(network, it) }
+        }
+
         override fun onCapabilitiesChanged(network: Network, c: NetworkCapabilities) {
             val cell = c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
             val key = when {
