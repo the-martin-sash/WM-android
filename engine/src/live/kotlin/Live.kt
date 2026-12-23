@@ -1,0 +1,64 @@
+// Checks the engine against the real WARP, with the same code the app runs.
+//   Live <dir with libusque.so and libopera.so>
+import app.wm.core.*
+import java.io.File
+
+private var bad = 0
+private fun step(name: String, block: () -> String) {
+    val t = System.nanoTime()
+    val r = try { "ok    " + name + ": " + block() } catch (e: Exception) { bad++; "FAIL  $name: ${e.message ?: e}" }
+    println("$r  [${(System.nanoTime() - t) / 100_000_000 / 10.0} s]")
+}
+
+fun main(args: Array<String>) {
+    val env = Env(File(args[0]), File("build/live").apply { mkdirs() }) { println("        $it") }
+    val cancel = Cancel()
+    val reg = Registrar(env, cancel)
+    lateinit var account: Account
+    step("register the way the app does") { account = reg.register(); "tunnel address ${account.ipv4}" }
+    step("DNS over HTTPS") { Doh.resolve(WarpApi.HOST_OLD).also { check(it.isNotEmpty()) }.toString() }
+    for (r in reg.masked(Doh.resolve(WarpApi.HOST_OLD).take(1))) step("road: ${r.name}") { reg.registerVia(r).ipv4 }
+    step("road: Opera") { reg.viaOpera().ipv4 }
+    step("wrong name in the certificate is refused") {
+        try {
+            Http.request("GET", "example.com", "/", Dialers.direct(WarpApi.NEW_ADDRESSES[0]))
+        } catch (e: javax.net.ssl.SSLException) {
+            return@step e.message.orEmpty().take(80)
+        }
+        error("accepted")
+    }
+
+    var ways = emptyList<Way>()
+    step("first scan") {
+        var last = ScanProgress(0, 0, 0)
+        ways = Scanner(env, account, false, cancel) { last = it }.scan(ScanPlan.stages(null))
+        check(ways.isNotEmpty()) { "nothing works" }
+        "$last, best: ${ways.map { it.label }}"
+    }
+    step("take the best found so far") {
+        lateinit var s: Scanner
+        s = Scanner(env, account, false, cancel) { if (it.working >= 1) s.takeBest() }
+        s.scan(ScanPlan.stages(null)).also { check(it.isNotEmpty()) }.size.toString()
+    }
+    fun through(way: Way, pq: Boolean) {
+        val (t, ms) = Tunnel.open(env, account, way, pq, 12_000, cancel)
+        try {
+            val trace = Http.request("GET", "www.cloudflare.com", "/cdn-cgi/trace", Dialers.socks(t.socks)).text
+            check("warp=on" in trace) { trace }
+            val wrong = SocksCheck.check(t.socks.host, t.socks.port, "x", "y", 3_000)
+            check(!wrong.ok) { "SOCKS works without the login" }
+            println("        $ms ms, warp=on, ${Http.speed(Scanner.SPEED_HOST, "/__down?bytes=20000000", Dialers.socks(t.socks), 8_000) * 8 / 1_000_000} Mbit/s")
+        } finally {
+            t.stop()
+        }
+    }
+    val host = ways.firstOrNull()?.host ?: ScanPlan.HOSTS[0]
+    for (w in listOf(Way(false, host, 443, "ozon.ru"), Way(false, host, 8443, "wb.ru"), Way(true, host, 443, "ozon.ru"), Way(false, host, 443, "")))
+        step("tunnel: ${w.label}") { through(w, false); "P-256" }
+    step("tunnel with the post-quantum key exchange") { through(Way(false, host, 443, "ozon.ru"), true); "X25519MLKEM768 offered" }
+    step("a dead address fails in time") {
+        try { Tunnel.open(env, account, Way(false, "192.0.2.1", 443, ""), false, 5_000, cancel); error("connected?") } catch (e: CoreFailed) { e.message!! }
+    }
+    println(if (bad == 0) "all passed" else "$bad failed")
+    System.exit(if (bad == 0) 0 else 1)
+}

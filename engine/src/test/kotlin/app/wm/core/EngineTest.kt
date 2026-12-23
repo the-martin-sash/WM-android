@@ -1,0 +1,157 @@
+package app.wm.core
+
+import org.junit.Test
+import java.net.ServerSocket
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class EngineTest {
+    private val key = Account.newDeviceKey()
+    private val answer = """{"id":"dev1","config":{"peers":[{"public_key":"-----BEGIN PUBLIC KEY-----\nAA==\n-----END PUBLIC KEY-----\n",
+        "endpoint":{"v4":"162.159.198.1:0","v6":"[2606:4700:103::1]:0"}}],
+        "interface":{"addresses":{"v4":"172.16.0.2","v6":"2606:4700:110::2"}}}}"""
+
+    @Test fun accountRoundTrip() {
+        val a = Account.fromEnrollAnswer(answer, key, "tok")
+        val b = Account.parse(a.toText())
+        assertEquals("172.16.0.2", b.ipv4)
+        assertEquals("dev1", b.deviceId)
+        val w = Way(true, "162.159.199.2", 443, "ozon.ru")
+        val cfg = MiniJson.parseObject(b.configFor(w))!!
+        assertEquals("162.159.199.2", cfg["endpoint_h2_v4"])
+        assertEquals("162.159.198.1", cfg["endpoint_v4"])
+        assertEquals(key.sec1Base64, cfg["private_key"])
+        val args = b.args("/c.json", w, LocalSocks("127.0.0.1", 5, "u", "p"))
+        assertTrue("--http2" in args && args[args.indexOf("-s") + 1] == "ozon.ru")
+        assertTrue("-s" !in b.args("/c.json", w.copy(sni = ""), LocalSocks("127.0.0.1", 5, "u", "p")))
+    }
+
+    @Test fun badAccountFiles() {
+        assertNull(Account.parseOrNull("hello"))
+        assertNull(Account.parseOrNull("""{"private_key":"x"}"""))
+        assertFailsWith<IllegalArgumentException> { Account.fromEnrollAnswer("""{"config":{"peers":[{"public_key":"x"}]}}""", key, "") }
+    }
+
+    @Test fun deviceKeyIsSec1() {
+        val b = java.util.Base64.getDecoder().decode(key.sec1Base64)
+        assertEquals(121, b.size)
+        assertEquals(0x30, b[0].toInt())
+    }
+
+    @Test fun ipsAndNames() {
+        for (s in listOf("1.1.1.1", "162.159.198.2", "2606:4700:7::a29f:8969", "::1")) assertTrue(Net.isIp(s), s)
+        for (s in listOf("", "1.1.1", "256.1.1.1", "a:b", "ozon.ru", "1:2")) assertTrue(!Net.isIp(s), s)
+        for (s in listOf("ozon.ru", "a-b.example.com")) assertTrue(Net.isDomain(s), s)
+        for (s in listOf("ozon", "-a.ru", "a b.ru", "https://ozon.ru", "1.1.1.1", "a.ru -x")) assertTrue(!Net.isDomain(s), s)
+    }
+
+    @Test fun base64() {
+        for (n in 0..50) {
+            val b = ByteArray(n) { (it * 37).toByte() }
+            assertEquals(java.util.Base64.getEncoder().encodeToString(b), Net.base64(b))
+        }
+    }
+
+    @Test fun scanPlan() {
+        val s = ScanPlan.stages(null)
+        assertEquals(16, s[0].size)
+        assertEquals(16, s[0].distinct().size)
+        assertEquals(listOf("ozon.ru", "ozon.ru", "wb.ru", "wb.ru"), s[0].take(4).map { it.sni })
+        assertTrue(s[1].all { it.http2 && it.port == 443 })
+        assertEquals("", s[2][0].sni)
+        val own = ScanPlan.stages("example.org")
+        assertEquals(2, own.size)
+        assertTrue(own.flatten().all { it.sni == "example.org" })
+        assertEquals(48, ScanPlan.stages(null, extended = true)[0].size)
+    }
+
+    @Test fun waysAsText() {
+        val w = listOf(Way(false, "162.159.198.1", 8443, "wb.ru"), Way(true, "2606:4700:103::1", 443, ""))
+        assertEquals(w, Way.listFromText(Way.listToText(w)))
+        assertEquals("[2606:4700:103::1]:443", w[1].endpoint)
+        assertEquals(emptyList(), Way.listFromText("{"))
+        assertEquals(emptyList(), Way.listFromText("""[{"host":"evil; rm","port":1}]"""))
+    }
+
+    @Test fun ladder() {
+        val best = Way(false, "162.159.199.1", 8443, "wb.ru")
+        val s = Ladder.steps(listOf(best), null).map { it.way }
+        assertEquals(best, s[0])
+        assertEquals(Way(false, "162.159.199.1", 443, "wb.ru"), s[1])
+        assertEquals(Way(true, "162.159.199.1", 443, "wb.ru"), s[2])
+        assertEquals(s.size, s.distinct().size)
+        assertTrue(Ladder.steps(listOf(best), "a.ru").all { it.way.sni == "a.ru" })
+        assertEquals("ozon.ru", Ladder.steps(emptyList(), null)[0].way.sni)
+        assertEquals(listOf(0L, 3_000L, 60_000L), listOf(0, 1, 9).map { Ladder.delayMs(it, 0) })
+        assertEquals(300_000L, Ladder.delayMs(1, 700_000))
+    }
+
+    @Test fun shortlistPrefersDifferentAddresses() {
+        fun f(h: String, p: Int, ms: Long) = Scanner.Found(Way(false, h, p, "ozon.ru"), ms)
+        val l = Scanner.shortlist(listOf(f("162.159.198.1", 443, 10), f("162.159.198.1", 8443, 11), f("162.159.199.1", 443, 30)))
+        assertEquals(3, l.size)
+        val m = Scanner.shortlist(listOf(f("162.159.198.1", 443, 1), f("162.159.198.1", 8443, 2), f("162.159.198.2", 443, 3), f("162.159.199.1", 443, 4)))
+        assertEquals(listOf("162.159.198.1", "162.159.198.2", "162.159.199.1"), m.map { it.host })
+    }
+
+    @Test fun helloIsCutInsideTheName() {
+        val name = "api.devices.cloudflare.com"
+        val body = ByteArray(80) { 1 } + name.toByteArray() + ByteArray(40) { 2 }
+        val rec = byteArrayOf(0x16, 3, 1, 0, body.size.toByte()) + body
+        val seg = HelloSplit.cut(rec, name, HelloSplit.Mode.SEGMENTS)
+        assertContentEquals(rec, seg[0] + seg[1])
+        val recs = HelloSplit.cut(rec, name, HelloSplit.Mode.RECORDS)
+        assertContentEquals(body, recs[0].drop(5).toByteArray() + recs[1].drop(5))
+        for (p in seg + recs) assertTrue(!String(p, Charsets.ISO_8859_1).contains(name))
+        for (r in recs) assertEquals(r.size - 5, ((r[3].toInt() and 255) shl 8) or (r[4].toInt() and 255))
+    }
+
+    @Test fun splitRelayPassesData() {
+        ServerSocket(0).use { srv ->
+            val got = java.util.concurrent.CompletableFuture<ByteArray>()
+            Thread {
+                srv.accept().use { s ->
+                    val b = ByteArray(105)
+                    java.io.DataInputStream(s.getInputStream()).readFully(b)
+                    s.getOutputStream().write("ok".toByteArray())
+                    got.complete(b)
+                }
+            }.start()
+            val rec = byteArrayOf(0x16, 3, 1, 0, 100) + ByteArray(100) { it.toByte() }
+            HelloSplit.connect("127.0.0.1", "x.example", srv.localPort, 2000, HelloSplit.Mode.SEGMENTS).use { c ->
+                c.getOutputStream().write(rec)
+                assertContentEquals(rec, got.get(3, java.util.concurrent.TimeUnit.SECONDS))
+                assertEquals('o'.code, c.getInputStream().read())
+            }
+        }
+    }
+
+    @Test fun chunkedBody() {
+        val s = Http.Chunked("4\r\nabcd\r\n3;x\r\nefg\r\n0\r\n\r\n".byteInputStream())
+        assertEquals("abcdefg", String(s.readBytes()))
+    }
+
+    @Test fun coreStartReadyAndFailure() {
+        val dir = java.nio.file.Files.createTempDirectory("wm").toFile()
+        fun script(name: String, text: String) = java.io.File(dir, name).apply { writeText("#!/bin/sh\n$text\n"); setExecutable(true) }
+        script("good", "echo hi; echo READY; exec sleep 30")
+        script("bad", "echo '2026/12/23 10:00:00 Failed to connect tunnel: tls: access denied'; exit 1")
+        script("slow", "exec sleep 30")
+        val env = Env(dir, dir)
+        val c = Core.start(env, "good", emptyList(), emptyMap(), "READY", 3_000, Cancel())
+        assertTrue(c.ready && c.alive)
+        c.stop()
+        assertTrue(!c.alive)
+        val f = assertFailsWith<CoreFailed> { Core.start(env, "bad", emptyList(), emptyMap(), "READY", 3_000, Cancel()) }
+        assertTrue(f.rejected)
+        assertEquals("Failed to connect tunnel: tls: access denied", f.message)
+        val cancel = Cancel()
+        Thread { Thread.sleep(200); cancel.cancel() }.start()
+        val t = System.nanoTime()
+        assertFailsWith<Cancelled> { Core.start(env, "slow", emptyList(), emptyMap(), "READY", 20_000, cancel) }
+        assertTrue(System.nanoTime() - t < 3_000_000_000)
+    }
+}

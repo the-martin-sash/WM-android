@@ -1,0 +1,42 @@
+// Trames patch: lets the process close the active MASQUE session cleanly on
+// exit, so Cloudflare drops it at once instead of keeping a stale session
+// that blocks a quick reconnect with the same device key.
+package api
+
+import (
+	"crypto/tls"
+	"os"
+	"sync"
+)
+
+// Trames patch: TRAMES_CLASSIC_KEX=1 offers classic key exchanges only
+// (P-256, X25519) instead of the post-quantum hybrids. Their key shares are
+// small, so the TLS ClientHello fits into one QUIC packet; a ClientHello split
+// over several packets is what some DPI handles badly.
+func init() {
+	if os.Getenv("TRAMES_CLASSIC_KEX") == "1" {
+		defaultCurves = []tls.CurveID{tls.CurveP256, tls.X25519}
+	}
+}
+
+var (
+	activeMu    sync.Mutex
+	activeClose func()
+)
+
+func setActiveClose(f func()) {
+	activeMu.Lock()
+	activeClose = f
+	activeMu.Unlock()
+}
+
+// CloseActive closes the current tunnel session, if any (idempotent).
+func CloseActive() {
+	activeMu.Lock()
+	f := activeClose
+	activeClose = nil
+	activeMu.Unlock()
+	if f != nil {
+		f()
+	}
+}

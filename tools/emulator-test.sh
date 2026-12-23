@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# The built APK on an emulator against the real WARP: connect, traffic of
+# other apps, a killed core, a lost network, turning off.
+#   emulator-test.sh <apk> <folder for screenshots>
+set -uo pipefail
+APK="$1"; OUT="$2"; P=app.wm.android; mkdir -p "$OUT"
+API="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+bad=0; N=0
+say() { echo "[$(date +%T)] $*"; }
+ok() { if eval "$2"; then say "ok    $1"; else say "FAIL  $1"; bad=1; fi; }
+shot() { N=$((N+1)); adb exec-out screencap -p > "$OUT/$(printf %02d $N)-$1.png"; }
+state() { adb shell dumpsys activity service $P/.WmService | tr -d '\r' | sed -n 's/^ *stage=//p' | head -1; }
+log() { adb shell dumpsys activity service $P/.WmService | tr -d '\r' | sed -n '/stage=/,$p'; }
+wait_for() { # stages seconds
+  for i in $(seq 1 $(($2 * 2))); do s="$(state)"; for w in $1; do [ "$s" = "$w" ] && return 0; done; sleep 0.4; done
+  say "waited for '$1', it is '$(state)'"; return 1
+}
+trace() { # as the shell user, whose traffic goes through the VPN
+  adb shell "curl -sS --max-time 15 https://www.cloudflare.com/cdn-cgi/trace 2>&1 || printf 'GET /cdn-cgi/trace HTTP/1.0\r\nHost: www.cloudflare.com\r\n\r\n' | nc -w 10 www.cloudflare.com 80" | tr -d '\r'
+}
+tap() { # by description or text; only on screens that stand still
+  adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml > /tmp/u.xml
+  xy="$(python3 -I - "$1" <<'PY'
+import re,sys
+t=open('/tmp/u.xml',encoding='utf8').read()
+for n in re.findall(r'<node[^>]*>',t):
+    if f'text="{sys.argv[1]}"' in n or f'content-desc="{sys.argv[1]}"' in n:
+        a=list(map(int,re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',n).groups())); print((a[0]+a[2])//2,(a[1]+a[3])//2); break
+PY
+)"
+  [ -n "$xy" ] || { say "no '$1' on the screen"; bad=1; return 1; }
+  adb shell input tap $xy
+}
+core() { adb shell ps -A 2>/dev/null | grep -c libusque || true; }
+
+adb install -r "$APK" || exit 1
+adb shell appops set $P ACTIVATE_VPN allow
+RU=0
+if [ "$API" -ge 33 ]; then adb shell cmd locale set-app-locales $P --user 0 --locales ru-RU; RU=1; fi
+t() { [ $RU = 1 ] && echo "$1" || echo "$2"; }
+adb shell am start -W -n $P/.MainActivity; sleep 4; shot first
+tap "$(t Подключиться Connect)"; LOGO="$xy"
+sleep 2; shot account
+wait_for SCAN 60 && { sleep 3; shot scan; }
+ok "connects on the first tap" 'wait_for ON 200'; sleep 2; shot on
+T="$(trace)"; echo "$T" | grep -E '^(ip|warp|colo|loc)=|rror|curl'
+ok "another app's traffic goes through WARP" 'echo "$T" | grep -q "warp=on"'
+if adb shell curl --version >/dev/null 2>&1; then
+  ok "8 MB download" '[ "$(adb shell "curl -sS --max-time 60 -o /dev/null -w %{size_download} https://speed.cloudflare.com/__down?bytes=8000000" | tr -d "\r")" -ge 8000000 ]'
+fi
+if adb root >/dev/null 2>&1; then
+  adb wait-for-device; sleep 2
+  say "killing usque"; adb shell 'kill -9 $(pidof libusque.so)'
+  ok "notices the dead core" 'wait_for AGAIN 15'; shot again
+  T2="$(adb shell 'curl -sS --max-time 3 http://1.1.1.1/cdn-cgi/trace 2>&1')"
+  ok "nothing goes around the tunnel meanwhile" '! echo "$T2" | grep -q "warp=off"'
+  ok "connects again" 'wait_for ON 60'
+  ok "WARP again" 'trace | grep -q "warp=on"'
+fi
+if [ "$API" -ge 30 ]; then
+  say "airplane mode"; adb shell cmd connectivity airplane-mode enable
+  ok "sees the lost network" 'wait_for NONET 30'; shot nonet
+  adb shell cmd connectivity airplane-mode disable
+  ok "connects by itself once the network is back" 'wait_for ON 90'
+  ok "WARP after the network change" 'trace | grep -q "warp=on"'
+fi
+log > "$OUT/log.txt"
+adb shell input tap $LOGO
+sleep 4; shot off
+ok "turned off" '[ -z "$(state)" ] || [ "$(state)" = OFF ]'
+ok "the VPN interface is gone" '! adb shell ip addr | grep -q "10.255.255.1"'
+ok "no core is left" '[ "$(core)" = 0 ]'
+tap "$(t Подключиться Connect)"
+ok "second connection needs no scan" 'wait_for ON 30'
+adb shell input tap $LOGO; sleep 3
+tap "$(t Настройки Settings)"; sleep 2; shot settings
+tap SNI; sleep 2; shot sni; adb shell input keyevent BACK; sleep 1
+tap "$(t 'Обмен ключами' 'Key exchange')"; sleep 2; shot keys
+tap "$(t 'Постквантовый X25519MLKEM768' 'Post-quantum X25519MLKEM768')"; sleep 1
+tap "$(t 'Сохранить и проверить' 'Save and check')"
+ok "connects with the post-quantum exchange" 'wait_for ON 60'; sleep 1; shot pq
+adb shell input tap $LOGO; sleep 3
+adb logcat -d > "$OUT/logcat.txt"
+ok "no crash" '! grep -A15 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep "$P"'
+echo "----- WM log"; cat "$OUT/log.txt"
+[ $bad = 0 ] && say "all passed" || say "something failed"
+exit $bad

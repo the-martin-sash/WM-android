@@ -1,0 +1,147 @@
+name: Build
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  cores:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/jniLibs
+          key: cores-${{ hashFiles('tools/usque/**', 'tools/opera/**') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: bash tools/usque/build-core.sh && bash tools/opera/build-core.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: cores, path: app/src/main/jniLibs, retention-days: 3 }
+
+  engine:
+    name: engine and the real WARP
+    needs: cores
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: cores, path: app/src/main/jniLibs }
+      - uses: actions/setup-java@v4
+        with: { java-version: '21', distribution: temurin }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew :engine:test --stacktrace
+      - run: chmod +x app/src/main/jniLibs/x86_64/* && ./gradlew :engine:live -q -Pcores="$PWD/app/src/main/jniLibs/x86_64"
+
+  apk:
+    needs: cores
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      signed: ${{ steps.key.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: cores, path: app/src/main/jniLibs }
+      - uses: actions/setup-java@v4
+        with: { java-version: '21', distribution: temurin }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;29.0.14206865" "platforms;android-36" >/dev/null
+      - id: v
+        run: echo "version=$(sed -n 's/^val appVersionName = "\(.*\)"$/\1/p' app/build.gradle.kts)" >> "$GITHUB_OUTPUT"
+      - id: key
+        name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          for n in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            [ -n "${!n}" ] || { echo "::warning::the secret $n is not set: the APK gets a temporary debug key"; echo "signed=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          done
+          printf %s "$KEYSTORE_BASE64" | tr -d '\r\n \t' | base64 -d > wm.keystore
+          python3 - <<'PY'
+          import os
+          # .properties: a backslash and leading spaces have to be escaped
+          e = lambda s: ''.join('\\u%04x' % ord(c) if c in '\\ #!=:' or ord(c) > 126 else c for c in s)
+          open('keystore.properties', 'w').write('storeFile=wm.keystore\n' + ''.join(
+              f'{k}={e(os.environ[v].strip(chr(13) + chr(10)))}\n' for k, v in
+              (('storePassword', 'KEYSTORE_PASSWORD'), ('keyAlias', 'KEY_ALIAS'), ('keyPassword', 'KEY_PASSWORD'))))
+          PY
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - run: ./gradlew :app:assembleRelease --stacktrace
+      - name: Check the APKs
+        run: |
+          mkdir out && cp app/build/outputs/apk/release/WM-*.apk out/ && ls -la out
+          BT="$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)"
+          for f in out/*.apk; do "$BT/apksigner" verify --print-certs "$f" | grep -E 'DN|SHA-256' | head -2; done
+          unzip -l out/WM-*-universal.apk | grep -E 'lib/.*\.so'
+          test "$(unzip -l out/WM-*-universal.apk | grep -c 'lib/.*\.so')" = 12
+          (cd out && sha256sum *.apk > SHA256SUMS.txt)
+      - if: always()
+        run: rm -f wm.keystore keystore.properties
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: out, retention-days: 7 }
+
+  emulator:
+    needs: apk
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 34, target: google_apis }
+          - { api: 24, target: default }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: out }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: bash tools/emulator-test.sh out/WM-*-x86_64.apk shots
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'shots-${{ matrix.api }}', path: shots, retention-days: 7 }
+
+  publish:
+    name: test build
+    needs: [engine, apk, emulator]
+    if: github.event_name == 'push' && needs.apk.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: out }
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: test-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: WM ${{ needs.apk.outputs.version }} — тестовая сборка ${{ github.run_number }}
+          body: |
+            Тестовая сборка, а не стабильный релиз. Коммит ${{ github.sha }}.
+            Для современного телефона скачайте `arm64-v8a`, если не уверены – `universal`.
+          files: out/*
+          prerelease: true
+          make_latest: false

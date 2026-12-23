@@ -1,0 +1,2 @@
+-keepclasseswithmembers class * { native <methods>; }
+-dontwarn java.lang.management.**

@@ -1,0 +1,22 @@
+WM (Warp Masque), an unofficial Android client for Cloudflare WARP over MASQUE.
+Licensed under the GNU Affero General Public License v3.0, see LICENSE.
+
+Parts taken from Trames (github.com/the-martin-sash/Trames, AGPL-3.0), a fork of
+SlipNet (AGPL-3.0), and changed in December 2026:
+  engine: MiniJson, Socks5Socket, SocksCheck, Account (MasqueConf), the WARP
+          registration requests, the MASQUE scanner, starting the core programs
+  app:    Hev and hev_jni.c, account encryption with the Android Keystore
+  tools:  build scripts and patches for usque and opera-proxy
+
+Programs and libraries inside the APK:
+  usque (github.com/Diniboy1123/usque), MIT, commit 671805c with tools/usque/patch
+  opera-proxy (github.com/Alexey71/opera-proxy, a fork of Snawoot's), MIT,
+      commit a5cbe68 with tools/opera/trames.patch
+  hev-socks5-tunnel, hev-task-system (heiher), MIT; lwIP, BSD; libyaml, MIT;
+      hev-socks5-tunnel as changed in SlipNet
+  Onest font, SIL Open Font License 1.1
+  AndroidX, Jetpack Compose, Kotlin, Apache License 2.0
+Their licence texts are in the folder licenses and in the app.
+
+WARP API requests follow ViRb3/wgcf (MIT). The idea of cutting the ClientHello
+comes from ByeDPI. WARP is a trademark of Cloudflare; WM is not connected with it.

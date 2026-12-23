@@ -1,0 +1,60 @@
+package app.wm.core
+
+/**
+ * One way to reach WARP: transport, Cloudflare address, port and the site name
+ * the operator sees ([sni]; blank = Cloudflare's own).
+ */
+data class Way(val http2: Boolean, val host: String, val port: Int, val sni: String) {
+    val endpoint: String get() = (if (host.contains(':')) "[$host]" else host) + ":" + port
+    val transport: String get() = if (http2) "HTTP/2" else "HTTP/3"
+    val label: String get() = "$transport $endpoint, SNI ${sni.ifEmpty { "Cloudflare" }}"
+
+    fun toMap(): Map<String, Any?> = linkedMapOf("h2" to http2, "host" to host, "port" to port, "sni" to sni)
+
+    companion object {
+        fun fromMap(m: Map<String, Any?>): Way? {
+            val host = m["host"] as? String ?: return null
+            val port = (m["port"] as? Number)?.toInt() ?: return null
+            if (!Net.isIp(host) || port !in 1..65535) return null
+            return Way(m["h2"] == true, host, port, m["sni"] as? String ?: "")
+        }
+
+        fun listToText(ways: List<Way>): String = MiniJson.write(ways.map { it.toMap() })
+
+        @Suppress("UNCHECKED_CAST")
+        fun listFromText(text: String): List<Way> = try {
+            (MiniJson.parse(text) as List<Map<String, Any?>>).mapNotNull { fromMap(it) }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+}
+
+/** What to check in a scan, and in which order. */
+object ScanPlan {
+    /** Over HTTP/3 only these four of Cloudflare's MASQUE addresses answer. */
+    val HOSTS = listOf("162.159.198.1", "162.159.199.1", "162.159.198.2", "162.159.199.2")
+    val PORTS = listOf(443, 8443)
+    /** Checked only in a scan the user starts: these often fail on mobile networks. */
+    val EXTRA_PORTS = listOf(4500, 500, 1701, 2408)
+    val DEFAULT_SNI = listOf("ozon.ru", "wb.ru")
+
+    /**
+     * Stages; the next one runs only when nothing in the previous one works.
+     * [sni]: the user's own choice (blank = Cloudflare's name), null = WM decides.
+     */
+    fun stages(sni: String?, extended: Boolean = false): List<List<Way>> {
+        val names = if (sni != null) listOf(sni) else DEFAULT_SNI
+        val ports = if (extended) PORTS + EXTRA_PORTS else PORTS
+        // Every (SNI, port) pair on the first address, then on the next ones: a
+        // pair that is let through shows up early
+        val h3 = HOSTS.flatMap { h -> names.flatMap { n -> ports.map { p -> Way(false, h, p, n) } } }
+        val h2 = HOSTS.flatMap { h -> names.map { n -> Way(true, h, 443, n) } }
+        val out = arrayListOf(h3, h2)
+        if (sni == null) {
+            out += HOSTS.flatMap { h -> PORTS.map { p -> Way(false, h, p, "") } }
+            out += HOSTS.take(2).map { h -> Way(true, h, 443, "") }
+        }
+        return out
+    }
+}

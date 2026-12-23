@@ -1,0 +1,192 @@
+package app.wm.android.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
+import android.provider.Settings
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.wm.android.R
+import app.wm.android.Stage
+import app.wm.android.UiState
+import app.wm.android.WmService
+import app.wm.android.Wm
+import kotlinx.coroutines.delay
+
+private const val TERMS = "https://www.cloudflare.com/application/terms/"
+
+@Composable
+fun MainScreen(s: UiState, firstRun: Boolean, onPress: () -> Unit, onSettings: () -> Unit, onImport: () -> Unit) {
+    val on = s.stage == Stage.ON
+    val back by animateColorAsState(
+        when (s.stage) {
+            Stage.ON -> Green
+            Stage.SCAN, Stage.TRY, Stage.AGAIN -> Amber
+            Stage.FAIL -> Coral
+            else -> Paper
+        }, tween(300), label = "back"
+    )
+    val ink = if (on) Color.White else Ink
+    val disc = if (s.stage == Stage.OFF) Ink else Color.White
+    val mark = when (s.stage) { Stage.OFF -> Color.White; Stage.ON -> Green; else -> Ink }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(back).systemBarsPadding()) {
+        val full = maxHeight
+        // a large font on a small screen: the page scrolls instead of being cut
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = full), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp, end = 16.dp), horizontalArrangement = Arrangement.End) {
+                IconButton(onSettings, Modifier.size(48.dp)) { Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings), Modifier.size(26.dp), ink) }
+            }
+            Column(
+                Modifier.padding(horizontal = 28.dp).fillMaxWidth().heightIn(min = 150.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                Arrangement.spacedBy(12.dp, Alignment.Bottom), Alignment.CenterHorizontally
+            ) {
+                val (title, text) = words(s)
+                Text(title, color = ink, style = Title, textAlign = TextAlign.Center)
+                Text(text, color = ink, style = Body, textAlign = TextAlign.Center)
+            }
+            LogoButton(s.stage, disc, mark, (full * .36f).coerceIn(150.dp, 240.dp), onPress)
+            Column(
+                Modifier.padding(horizontal = 28.dp).fillMaxWidth().heightIn(min = 172.dp).padding(bottom = 28.dp),
+                Arrangement.spacedBy(14.dp, Alignment.Bottom), Alignment.CenterHorizontally
+            ) { Below(s, ink, firstRun, onImport) }
+        }
+    }
+}
+
+@Composable
+private fun words(s: UiState): Pair<String, String> = when (s.stage) {
+    Stage.OFF -> stringResource(R.string.off) to stringResource(if (s.revoked) R.string.off_revoked else R.string.off_text)
+    Stage.SCAN -> stringResource(R.string.scan) to stringResource(R.string.scan_text, s.done, s.total, s.working)
+    Stage.TRY -> stringResource(R.string.trying) to when (s.attempt) {
+        0 -> stringResource(R.string.try_account)
+        1 -> stringResource(R.string.try_first)
+        2 -> stringResource(R.string.try_second)
+        else -> stringResource(R.string.try_next, s.attempt)
+    }
+    Stage.ON -> stringResource(R.string.on) to stringResource(if (s.classicInstead) R.string.on_classic else R.string.on_text)
+    Stage.AGAIN -> stringResource(R.string.again) to stringResource(R.string.again_paused)
+    Stage.FAIL -> stringResource(R.string.fail) to stringResource(
+        when { s.noAccount -> R.string.fail_account; s.cellular -> R.string.fail_mobile; else -> R.string.fail_other }
+    )
+    Stage.NONET -> stringResource(R.string.nonet) to stringResource(R.string.nonet_text)
+    Stage.WIFI -> stringResource(R.string.wifi) to stringResource(R.string.wifi_text)
+}
+
+@Composable
+private fun LogoButton(stage: Stage, disc: Color, mark: Color, side: androidx.compose.ui.unit.Dp, onPress: () -> Unit) {
+    val moving = animationsOn()
+    val reach = remember { Animatable(1f) }
+    LaunchedEffect(stage) {
+        if (stage == Stage.ON && moving) {
+            reach.snapTo(.55f)
+            reach.animateTo(1f, tween(700, 250, CubicBezierEasing(.2f, .8f, .2f, 1f)))
+        } else reach.snapTo(1f)
+    }
+    val label = stringResource(
+        when (stage) { Stage.OFF -> R.string.do_connect; Stage.ON -> R.string.turn_off; else -> R.string.do_cancel }
+    )
+    Box(
+        Modifier.fillMaxWidth().padding(vertical = 20.dp).drawBehind {
+            if (stage == Stage.ON) {
+                // the line of the logo goes on to both edges of the screen
+                val half = size.width / 2 * reach.value
+                drawLine(Color.White, Offset(center.x - half, center.y), Offset(center.x + half, center.y), side.toPx() * 8 / 240)
+            }
+        }, Alignment.Center
+    ) {
+        Box(
+            Modifier.size(side).clip(RoundedCornerShape(side * 64 / 240)).background(disc)
+                .clickable(onClickLabel = label, role = Role.Button, onClick = onPress)
+                .semantics { contentDescription = label }
+        ) { Logo(stage, mark, Modifier.fillMaxSize()) }
+    }
+}
+
+@Composable
+private fun ColumnScope.Below(s: UiState, ink: Color, firstRun: Boolean, onImport: () -> Unit) {
+    val c = LocalContext.current
+    @Composable fun line(id: Int) = Text(stringResource(id), color = ink, style = Body.copy(fontSize = 16.sp), textAlign = TextAlign.Center)
+    fun open(i: Intent) = try { c.startActivity(i) } catch (_: Exception) {
+        try { c.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) } catch (_: Exception) {}
+    }
+    @Composable fun mobileHint() {
+        line(R.string.fail_mobile_hint)
+        BigButton(stringResource(R.string.open_mobile)) {
+            open(if (Build.VERSION.SDK_INT >= 29) Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY) else Intent(Settings.ACTION_DATA_ROAMING_SETTINGS))
+        }
+    }
+    when (s.stage) {
+        Stage.OFF -> if (firstRun) {
+            val whole = stringResource(R.string.first_run)
+            val link = stringResource(R.string.first_run_link)
+            Text(buildAnnotatedString {
+                append(whole)
+                val at = whole.indexOf(link)
+                if (at >= 0) addLink(LinkAnnotation.Url(TERMS, TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))), at, at + link.length)
+            }, color = ink, style = Body.copy(fontSize = 15.sp, lineHeight = 22.sp), textAlign = TextAlign.Center)
+        }
+        Stage.SCAN -> {
+            line(R.string.scan_note)
+            BigButton(stringResource(R.string.scan_take), outlined = true, enabled = s.working > 0) { Wm.send(c, WmService.ENOUGH) }
+        }
+        Stage.TRY, Stage.NONET -> line(R.string.press_cancel)
+        Stage.AGAIN -> if (s.hint && s.cellular) mobileHint() else line(R.string.press_cancel)
+        Stage.ON -> {
+            Timer(s.since, ink)
+            line(R.string.press_off)
+        }
+        Stage.WIFI -> BigButton(stringResource(R.string.wifi_open)) {
+            // Any plain page is turned into the sign-in page. While the tunnel is being
+            // restored the browser has no internet: Android's Wi-Fi settings have the page too
+            open(if (s.hint) Intent(Settings.ACTION_WIFI_SETTINGS) else Intent(Intent.ACTION_VIEW, Uri.parse("http://neverssl.com/")))
+        }
+        Stage.FAIL -> when {
+            s.noAccount -> {
+                line(R.string.fail_account_hint)
+                BigButton(stringResource(R.string.set_import)) { onImport() }
+            }
+            s.cellular -> mobileHint()
+            else -> line(R.string.fail_other_hint)
+        }
+    }
+}
+
+@Composable
+private fun Timer(since: Long, ink: Color) {
+    var now by remember(since) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(since) { while (true) { now = SystemClock.elapsedRealtime(); delay(1000 - (now - since) % 1000) } }
+    val s = (now - since).coerceAtLeast(0) / 1000
+    Text(
+        "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60), color = ink,
+        style = Body.copy(fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+        modifier = Modifier.clearAndSetSemantics {}
+    )
+}

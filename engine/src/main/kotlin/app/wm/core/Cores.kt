@@ -1,0 +1,198 @@
+package app.wm.core
+
+import java.io.BufferedReader
+import java.io.File
+import java.io.InputStreamReader
+
+/** Where the core programs are, where they may write, and where the log goes. */
+class Env(val binDir: File, val workDir: File, val log: (String) -> Unit = {})
+
+/** One external program (usque or opera-proxy) and its output. */
+class Core private constructor(private val name: String, private val process: Process, private val readyMarker: String) {
+    @Volatile var ready = false
+        private set
+    /** Time (System.nanoTime) since when the program says the link is gone; 0 = it is up. */
+    @Volatile var lostSince = 0L
+        private set
+    /** Cloudflare did not accept the device key. */
+    @Volatile var rejected = false
+        private set
+    private val lines = ArrayDeque<String>()
+
+    private fun onLine(line: String) {
+        synchronized(lines) {
+            lines.addLast(line.take(300))
+            while (lines.size > 40) lines.removeFirst()
+        }
+        when {
+            line.contains(readyMarker) -> { ready = true; lostSince = 0 }
+            line.contains("Tunnel connection lost") || line.contains("Failed to connect tunnel") ->
+                if (ready && lostSince == 0L) lostSince = System.nanoTime()
+        }
+        if (line.contains("access denied") || Regex("Tunnel connection failed: 40[13]").containsMatchIn(line)) rejected = true
+    }
+
+    // Process.isAlive and destroyForcibly are there only from Android 8 on
+    val alive: Boolean get() = try { process.exitValue(); false } catch (_: IllegalThreadStateException) { true }
+
+    private fun kill() = try { process.destroyForcibly() } catch (_: NoSuchMethodError) { process.destroy() }
+
+    fun lastLine(): String = synchronized(lines) {
+        val l = lines.lastOrNull { it.contains("ailed") || it.contains("rror") || it.contains("CRITICAL") } ?: lines.lastOrNull()
+        // usque's own date in front is of no use
+        l?.replace(Regex("^\\d{4}/\\d\\d/\\d\\d \\d\\d:\\d\\d:\\d\\d "), "")?.take(200) ?: "no output"
+    }
+
+    fun stop() {
+        try {
+            process.destroy()
+            // up to 1 s: usque closes its Cloudflare session on SIGTERM; a session
+            // left open blocks the next connection with the same key
+            for (i in 0 until 20) {
+                if (!alive) return
+                Thread.sleep(50)
+            }
+            kill()
+        } catch (_: InterruptedException) {
+            kill()
+            Thread.currentThread().interrupt()
+        }
+    }
+
+    companion object {
+        const val USQUE = "libusque.so"
+        const val OPERA = "libopera.so"
+        private val ANSI = Regex("\u001B\\[[0-9;]*m")
+
+        /** Starts [binary]; returns it once it is ready. Throws with its last message otherwise. */
+        fun start(
+            env: Env, binary: String, args: List<String>, vars: Map<String, String>,
+            readyMarker: String, timeoutMs: Long, cancel: Cancel
+        ): Core {
+            val file = File(env.binDir, binary)
+            if (!file.exists()) throw IllegalStateException("$binary is missing")
+            cancel.check()
+            env.workDir.mkdirs()
+            val pb = ProcessBuilder(listOf(file.absolutePath) + args).directory(env.workDir).redirectErrorStream(true)
+            pb.environment().putAll(vars)
+            pb.environment()["HOME"] = env.workDir.absolutePath
+            val core = Core(binary, pb.start(), readyMarker)
+            Thread({
+                try {
+                    BufferedReader(InputStreamReader(core.process.inputStream)).use { r ->
+                        while (true) core.onLine((r.readLine() ?: break).replace(ANSI, ""))
+                    }
+                } catch (_: Exception) {
+                }
+            }, "core-output").apply { isDaemon = true }.start()
+            var ok = false
+            try {
+                val end = System.nanoTime() + timeoutMs * 1_000_000
+                while (System.nanoTime() < end) {
+                    cancel.check()
+                    if (core.ready) { ok = true; return core }
+                    if (!core.alive) {
+                        Thread.sleep(100) // the last lines
+                        break
+                    }
+                    Thread.sleep(40)
+                }
+                throw CoreFailed(core.lastLine(), core.rejected)
+            } finally {
+                if (!ok) core.stop()
+            }
+        }
+    }
+}
+
+class CoreFailed(message: String, val rejected: Boolean) : Exception(message)
+
+/** A running MASQUE tunnel with its SOCKS5 server. */
+class Tunnel(val way: Way, val socks: LocalSocks, val core: Core) {
+    fun stop() = core.stop()
+
+    companion object {
+        /**
+         * Starts usque for [way] and makes a real request through it. Returns the
+         * tunnel and the time of the request; throws when either fails.
+         * [postQuantum]: offer X25519MLKEM768; otherwise P-256, whose
+         * ClientHello fits into one packet.
+         */
+        fun open(
+            env: Env, account: Account, way: Way, postQuantum: Boolean, timeoutMs: Long,
+            cancel: Cancel, socks: LocalSocks = Net.newSocks()
+        ): Pair<Tunnel, Long> {
+            env.workDir.mkdirs()
+            val config = File(env.workDir, "wm-${Net.token(6)}.json")
+            try {
+                config.createNewFile()
+                config.setReadable(false, false)
+                config.setReadable(true, true)
+                config.writeText(account.configFor(way))
+                val core = Core.start(
+                    env, Core.USQUE, account.args(config.absolutePath, way, socks),
+                    if (postQuantum) emptyMap() else mapOf("TRAMES_CLASSIC_KEX" to "1"),
+                    "Connected to MASQUE server", timeoutMs, cancel
+                )
+                val t = Tunnel(way, socks, core)
+                try {
+                    val ms = t.check(minOf(timeoutMs, 7_000).toInt()) ?: throw CoreFailed("connected, but no answer through the tunnel", core.rejected)
+                    cancel.check()
+                    return t to ms
+                } catch (e: Exception) {
+                    t.stop()
+                    throw e
+                }
+            } finally {
+                config.delete()
+            }
+        }
+    }
+
+    /** One real request through the tunnel; its time in ms or null. */
+    fun check(timeoutMs: Int): Long? =
+        SocksCheck.check(socks.host, socks.port, socks.username, socks.password, timeoutMs).takeIf { it.ok }?.latencyMs
+}
+
+/**
+ * Opera's free proxies (opera-proxy), only as another road to Cloudflare's
+ * registration when every direct one is blocked.
+ */
+object Opera {
+    private const val API_HOST = "api2.sec-tunnel.com"
+    private const val DNS =
+        "https://1.1.1.1/dns-query,https://1.0.0.1/dns-query,https://8.8.8.8/dns-query,https://9.9.9.9/dns-query,tls://77.88.8.8:853"
+
+    /** Runs [block] with a dialer through Opera; the proxy is stopped afterwards. */
+    fun <T> use(env: Env, cancel: Cancel, block: (Dialer) -> T): T {
+        val system = try { java.net.InetAddress.getAllByName(API_HOST).firstOrNull { it is java.net.Inet4Address }?.hostAddress } catch (_: Exception) { null }
+        // No name in the handshake as Opera's own client, the same with the
+        // address from the phone's DNS, then names Russian networks let through
+        val attempts = listOfNotNull("" to null, system?.let { "" to it }, "ozon.ru" to null, "wb.ru" to null)
+        var last: Exception = IllegalStateException("no attempt")
+        for ((sni, api) in attempts) {
+            val local = Net.newSocks()
+            val args = arrayListOf(
+                "-bind-address", "127.0.0.1:${local.port}", "-country", "EU", "-verbosity", "30",
+                "-timeout", "10s", "-init-retries", "1", "-server-selection", "fastest",
+                "-server-selection-timeout", "15s", "-server-selection-dl-limit", "102400", "-fake-SNI", sni
+            )
+            args += if (api != null) listOf("-api-address", api) else listOf("-bootstrap-dns", DNS)
+            val core = try {
+                Core.start(env, Core.OPERA, args, mapOf("TRAMES_PROXY_AUTH" to "${local.username}:${local.password}"), "READY opera-proxy", 30_000, cancel)
+            } catch (e: Cancelled) {
+                throw e
+            } catch (e: Exception) {
+                env.log("Opera, ${if (sni.isEmpty()) "no SNI" else "SNI $sni"}: ${e.message}")
+                last = e
+                continue
+            }
+            try {
+                return block(Dialers.httpProxy(local))
+            } finally {
+                core.stop()
+            }
+        }
+        throw last
+    }
+}

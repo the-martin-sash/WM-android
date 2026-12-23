@@ -1,0 +1,99 @@
+diff --git a/dialer/upstream.go b/dialer/upstream.go
+index e965e9a..1bba8de 100644
+--- a/dialer/upstream.go
++++ b/dialer/upstream.go
+@@ -178,7 +178,7 @@ func (d *ProxyDialer) DialContext(ctx context.Context, network, address string)
+ 		return nil, err
+ 	}
+ 
+-	proxyResp, err := readResponse(conn, req)
++	proxyResp, conn, err := readResponse(conn, req)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -216,11 +216,11 @@ func (d *ProxyDialer) Address() (string, error) {
+ // exhausted. For a typical CONNECT response (< 200 bytes) the entire response
+ // arrives in a single syscall, making the per-byte loop both unnecessary and
+ // wasteful. We never read more than connectRespBufSize bytes ahead.
+-func readResponse(conn net.Conn, req *http.Request) (*http.Response, error) {
++func readResponse(conn net.Conn, req *http.Request) (*http.Response, net.Conn, error) {
+ 	br := bufio.NewReaderSize(conn, connectRespBufSize)
+ 	resp, err := http.ReadResponse(br, req)
+ 	if err != nil {
+-		return nil, err
++		return nil, conn, err
+ 	}
+ 
+ 	// If bufio.Reader buffered bytes beyond the response headers, put them back.
+@@ -238,7 +238,7 @@ func readResponse(conn net.Conn, req *http.Request) (*http.Response, error) {
+ 		resp.Body = io.NopCloser(conn)
+ 	}
+ 
+-	return resp, nil
++	return resp, conn, nil
+ }
+ 
+ // prefixConn wraps a net.Conn with a replacement Reader so that bytes that were
+diff --git a/main.go b/main.go
+index 396d9d2..e05b431 100644
+--- a/main.go
++++ b/main.go
+@@ -1058,6 +1058,7 @@ func run() int {
+ 			defer cl()
+ 			handlerDialer, err = ss(ctx, dialers)
+ 			if err != nil {
++				mainLogger.Critical("Server selection failed: %v", err)
+ 				return err
+ 			}
+ 			if addresser, ok := handlerDialer.(interface{ Address() (string, error) }); ok {
+@@ -1126,8 +1127,9 @@ func run() int {
+ 			errChan <- socks.ListenAndServe("tcp", args.bindAddress)
+ 		}()
+ 	} else {
+-		h := handler.NewProxyHandler(handlerDialer, proxyLogger)
++		h := tramesAuth(handler.NewProxyHandler(handlerDialer, proxyLogger))
+ 		mainLogger.Info("Init complete.")
++		tramesReady()
+ 		go func() {
+ 			errChan <- http.ListenAndServe(args.bindAddress, h)
+ 		}()
+diff --git a/trames.go b/trames.go
+new file mode 100644
+index 0000000..f687c7a
+--- /dev/null
++++ b/trames.go
+@@ -0,0 +1,34 @@
++package main
++
++import (
++	"crypto/subtle"
++	"encoding/base64"
++	"fmt"
++	"net/http"
++	"os"
++)
++
++// Trames: every app on the phone can reach 127.0.0.1, so the local HTTP proxy
++// asks for the per-session login that only Trames knows (TRAMES_PROXY_AUTH,
++// "user:password"). Unset: no login, as upstream.
++func tramesAuth(next http.Handler) http.Handler {
++	login := os.Getenv("TRAMES_PROXY_AUTH")
++	if login == "" {
++		return next
++	}
++	want := []byte("Basic " + base64.StdEncoding.EncodeToString([]byte(login)))
++	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Proxy-Authorization")), want) != 1 {
++			w.Header().Set("Proxy-Authenticate", `Basic realm="trames"`)
++			http.Error(w, "Proxy authentication required", http.StatusProxyAuthRequired)
++			return
++		}
++		r.Header.Del("Proxy-Authorization")
++		next.ServeHTTP(w, r)
++	})
++}
++
++// tramesReady tells the app that Opera's servers were found, whatever -verbosity is.
++func tramesReady() {
++	fmt.Fprintln(os.Stderr, "READY opera-proxy")
++}
