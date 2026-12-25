@@ -206,7 +206,7 @@ class Tunnel(val way: Way, val socks: LocalSocks, val core: Core, val ipv6: Stri
         }
         lastError = errors.joinToString()
         return null
-    }s
+    }
 }
 
 /**
