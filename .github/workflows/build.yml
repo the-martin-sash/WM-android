@@ -45,6 +45,7 @@ jobs:
       - run: ./gradlew :engine:test --stacktrace
       - run: chmod +x app/src/main/jniLibs/x86_64/* && ./gradlew :engine:live -q -Pcores="$PWD/app/src/main/jniLibs/x86_64"
       - name: WARP over IPv6
+        if: always()
         run: bash tools/live6.sh "$PWD/app/src/main/jniLibs/x86_64"
 
   apk:

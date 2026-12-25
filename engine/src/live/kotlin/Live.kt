@@ -101,7 +101,7 @@ fun main(args: Array<String>) {
         val found = Awg.scan(env, awg, Plan(null).awgTargets(), cancel)
         check(found.isNotEmpty()) { "no handshake anywhere" }
         println("        ${found.size} of 56 answer, best ${found[0].way.label} ${found[0].latencyMs} ms")
-        val (w, _) = Tunnel.openAwg(env, awg, found[0].way, 10_000, cancel)
+        val w = awgTunnel(env, awg, found, cancel)
         try {
             val trace = Http.request("GET", "www.cloudflare.com", "/cdn-cgi/trace", Dialers.socks(w.socks)).text
             check("warp=on" in trace) { trace }
@@ -145,9 +145,16 @@ private fun overIpv6(env: Env, cancel: Cancel) {
         val awg = reg.registerAwgVia(Registrar(env, cancel).plainNew().first())
         val f = Awg.scan(env, awg, Awg.targetsV6(6, Awg.MASK), cancel)
         check(f.isNotEmpty()) { "no handshake" }
-        Tunnel.openAwg(env, awg, f[0].way, 10_000, cancel).first.stop()
-        "${f.size} of 48 answer, tunnel through ${f[0].way.endpoint}"
+        val w = awgTunnel(env, awg, f, cancel).also { it.stop() }
+        "${f.size} of 48 answer, tunnel through ${w.way.endpoint}"
     }
     println(if (bad == 0) "all passed" else "$bad failed")
     System.exit(if (bad == 0) 0 else 1)
+}
+
+/** The first of three that connects, as in the app: an address that has just answered may keep silent the next time. */
+private fun awgTunnel(env: Env, a: AwgAccount, found: List<Scanner.Found>, cancel: Cancel): Tunnel {
+    var last: Exception? = null
+    for (f in found.take(3)) try { return Tunnel.openAwg(env, a, f.way, 10_000, cancel).first } catch (e: Exception) { println("        ${e.message}"); last = e }
+    throw last!!
 }
