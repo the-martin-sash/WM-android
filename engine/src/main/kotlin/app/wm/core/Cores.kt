@@ -179,12 +179,14 @@ class Tunnel(val way: Way, val socks: LocalSocks, val core: Core, val ipv6: Stri
      * Does IPv6 work inside? Asked before the apps get it: they prefer it, and
      * a tunnel that only pretends to carry it would leave them waiting.
      */
-    fun carriesIpv6(): Boolean = ipv6.isNotEmpty() && try {
-        val inner = Dialers.socks(socks)
-        val r = Http.request("GET", "one.one.one.one", "/cdn-cgi/trace", { _, port, ms -> inner.dial(Account.DNS_V6[0], port, ms) }, timeoutMs = 4_000)
-        r.code == 200 && r.text.lines().any { it.startsWith("ip=") && ':' in it.drop(3) }
-    } catch (_: Exception) {
-        false
+    fun carriesIpv6(): Boolean {
+        if (ipv6.isEmpty()) return false
+        // Plain HTTP: the certificate of a site is no matter here, and Android 7 does not know the newer ones
+        val r = SocksCheck.check(
+            socks.host, socks.port, socks.username, socks.password, 4_000,
+            targetHost = Account.DNS_V6[0], path = "/cdn-cgi/trace", readBody = true, site = "www.cloudflare.com"
+        )
+        return r.ok && r.body.orEmpty().lines().any { it.startsWith("ip=") && ':' in it.drop(3) }
     }
 
     /** Why the last [check] failed. */

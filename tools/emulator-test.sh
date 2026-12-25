@@ -66,6 +66,7 @@ if [ "$API" -ge 30 ]; then
   ok "IPv6 of another app goes through WARP" 'echo "$T6" | grep -q "warp=on" && echo "$T6" | grep -qE "^ip=.*:"'
   ok "apps prefer IPv6" 'echo "$T" | grep -qE "^ip=.*:"'
 fi
+ok "IPv6 works in the tunnel" 'log | grep -q "IPv6 in the tunnel: works"'
 for i in $(seq 1 30); do log | grep -q "AmneziaWG account: created" && break; sleep 1; done
 ok "makes the spare account through the tunnel" 'log | grep -q "Spare account: created"'
 adb exec-out dumpsys notification --noredact | grep -A25 "pkg=$P" | grep -m2 -E "android.title|usesChrono" || true

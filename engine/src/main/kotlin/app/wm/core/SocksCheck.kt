@@ -23,7 +23,8 @@ object SocksCheck {
         targetHost: String = TARGET_HOST,
         targetPort: Int = 80,
         path: String = TARGET_PATH,
-        readBody: Boolean = false
+        readBody: Boolean = false,
+        site: String = if (targetHost.contains(':')) "[$targetHost]" else targetHost
     ): Result {
         val connectHost = if (host == "0.0.0.0" || host == "::") "127.0.0.1" else host
         return try {
@@ -65,8 +66,7 @@ object SocksCheck {
                     3 -> readN(input, (input.read() and 0xff) + 2)
                     else -> return Result(false, error = "bad reply")
                 }
-                val hostHeader = if (targetHost.contains(':')) "[$targetHost]" else targetHost
-                out.write("GET $path HTTP/1.1\r\nHost: $hostHeader\r\nUser-Agent: Mozilla/5.0\r\nConnection: close\r\n\r\n".toByteArray())
+                out.write("GET $path HTTP/1.1\r\nHost: $site\r\nUser-Agent: Mozilla/5.0\r\nConnection: close\r\n\r\n".toByteArray())
                 out.flush()
                 val status = readLine(input)
                 val ms = (System.nanoTime() - start) / 1_000_000
