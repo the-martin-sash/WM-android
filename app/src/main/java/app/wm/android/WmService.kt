@@ -478,7 +478,7 @@ class WmService : VpnService() {
                 if (need && lost == 0L) {
                     if (t.check(7_000) == null) {
                         round.sleep(2_000)
-                        if (t.check(7_000) == null) return "no answer through the tunnel"
+                        if (t.check(7_000) == null) return "no answer through the tunnel (${t.lastError})"
                     }
                     lastCheck = SystemClock.elapsedRealtime()
                     lastTick = lastCheck

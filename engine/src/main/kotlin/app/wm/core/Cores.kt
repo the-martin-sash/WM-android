@@ -162,7 +162,7 @@ class Tunnel(val way: Way, val socks: LocalSocks, val core: Core, val ipv6: Stri
                 val core = start()
                 val t = Tunnel(way, socks, core, ipv6)
                 try {
-                    val ms = t.check(minOf(timeoutMs, 7_000).toInt()) ?: throw CoreFailed("connected, but no answer through the tunnel", core.rejected)
+                    val ms = t.check(minOf(timeoutMs, 7_000).toInt()) ?: throw CoreFailed("connected, but no answer through the tunnel (${t.lastError})", core.rejected)
                     cancel.check()
                     return t to ms
                 } catch (e: Exception) {
@@ -187,9 +187,26 @@ class Tunnel(val way: Way, val socks: LocalSocks, val core: Core, val ipv6: Stri
         false
     }
 
-    /** One real request through the tunnel; its time in ms or null. */
-    fun check(timeoutMs: Int): Long? =
-        SocksCheck.check(socks.host, socks.port, socks.username, socks.password, timeoutMs).takeIf { it.ok }?.latencyMs
+    /** Why the last [check] failed. */
+    @Volatile var lastError = ""
+        private set
+
+    /**
+     * One real request through the tunnel; its time in ms or null. A refusal
+     * may be the fault of the site, so another one is asked before the tunnel
+     * is blamed; silence is not worth a second wait.
+     */
+    fun check(timeoutMs: Int): Long? {
+        val errors = ArrayList<String>()
+        for ((host, path) in listOf(SocksCheck.TARGET_HOST to SocksCheck.TARGET_PATH, "www.gstatic.com" to "/generate_204")) {
+            val r = SocksCheck.check(socks.host, socks.port, socks.username, socks.password, timeoutMs, targetHost = host, path = path)
+            if (r.ok) return r.latencyMs
+            errors += "$host: ${r.error}"
+            if (r.error == "timeout") break
+        }
+        lastError = errors.joinToString()
+        return null
+    }s
 }
 
 /**
