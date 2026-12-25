@@ -328,23 +328,29 @@ object HelloSplit {
 /** Addresses of a name over DNS-over-HTTPS, then from the phone's own DNS. */
 object Doh {
     private val SERVERS = listOf("1.1.1.1" to "cloudflare-dns.com", "8.8.8.8" to "dns.google")
+    private val SERVERS_V6 = listOf("2606:4700:4700::1111" to "cloudflare-dns.com", "2001:4860:4860::8888" to "dns.google")
 
-    @Suppress("UNCHECKED_CAST")
-    fun resolve(name: String): List<String> {
-        for ((ip, host) in SERVERS) {
+    /** IPv4 addresses, or IPv6 ones if there are none; with [v6First] both, IPv6 ahead. */
+    fun resolve(name: String, v6First: Boolean = false): List<String> {
+        for ((ip, host) in if (v6First) SERVERS_V6 + SERVERS else SERVERS + SERVERS_V6) {
             try {
-                val path = if (host == "dns.google") "/resolve" else "/dns-query"
-                val r = Http.request("GET", host, "$path?name=$name&type=A", Dialers.direct(ip), mapOf("Accept" to "application/dns-json"), timeoutMs = 4_000)
-                val answers = MiniJson.parseObject(r.text)?.get("Answer") as? List<Map<String, Any?>> ?: continue
-                val ips = answers.filter { (it["type"] as? Number)?.toInt() == 1 }.mapNotNull { it["data"] as? String }.filter { Net.isIp(it) }
-                if (ips.isNotEmpty()) return ips
+                val found = if (v6First) ask(ip, host, name, 28) + ask(ip, host, name, 1) else ask(ip, host, name, 1).ifEmpty { ask(ip, host, name, 28) }
+                if (found.isNotEmpty()) return found
             } catch (_: Exception) {
             }
         }
         return try {
-            InetAddress.getAllByName(name).mapNotNull { it.hostAddress?.substringBefore('%') }
+            InetAddress.getAllByName(name).mapNotNull { it.hostAddress?.substringBefore('%') }.sortedBy { (':' in it) != v6First }
         } catch (_: Exception) {
             emptyList()
         }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun ask(ip: String, host: String, name: String, type: Int): List<String> {
+        val path = if (host == "dns.google") "/resolve" else "/dns-query"
+        val r = Http.request("GET", host, "$path?name=$name&type=$type", Dialers.direct(ip), mapOf("Accept" to "application/dns-json"), timeoutMs = 4_000)
+        val answers = MiniJson.parseObject(r.text)?.get("Answer") as? List<Map<String, Any?>> ?: return emptyList()
+        return answers.filter { (it["type"] as? Number)?.toInt() == type }.mapNotNull { it["data"] as? String }.filter { Net.isIp(it) }
     }
 }

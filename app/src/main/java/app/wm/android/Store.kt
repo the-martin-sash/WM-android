@@ -10,6 +10,7 @@ import app.wm.core.AwgAccount
 import app.wm.core.Endpoint
 import app.wm.core.MiniJson
 import app.wm.core.Net
+import app.wm.core.Net6
 import app.wm.core.Plan
 import app.wm.core.Protocol
 import app.wm.core.Update
@@ -85,7 +86,12 @@ class Store(context: Context) {
     var fixed: Endpoint?
         get() = p.getString("fixed", null)?.let { Endpoint.parse(it) }
         set(v) = p.edit { if (v == null) remove("fixed") else putString("fixed", v.toString()) }
-    val plan: Plan get() = Plan(sni, protocol, fixed)
+    fun plan(net6: Net6 = Net6.NONE) = Plan(sni, protocol, fixed, net6)
+
+    /** The apps get IPv6 through the tunnel; otherwise it is closed for them, not let around. */
+    var ipv6: Boolean
+        get() = p.getBoolean("ipv6", true)
+        set(v) = p.edit { putBoolean("ipv6", v) }
 
     fun backToAuto() {
         protocol = Protocol.AUTO

@@ -171,4 +171,9 @@
     <string name="update_none">У вас самая новая версия</string>
     <string name="update_failed">GitHub не ответил</string>
     <string name="download">Скачать</string>
+    <string name="set_ipv6">IPv6 в туннеле</string>
+    <string name="set_ipv6_on">Приложения используют IPv6 через WARP</string>
+    <string name="set_ipv6_off">У приложений только IPv4, IPv6 закрыт</string>
+    <string name="scanner_family">Адреса</string>
+    <string name="scanner_no_v6">В этой сети нет IPv6.</string>
 </resources>

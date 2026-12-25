@@ -53,6 +53,7 @@ class Account private constructor(private val fields: Map<String, Any?>) {
     companion object {
         /** Resolvers used inside the tunnel. */
         val DNS = listOf("1.1.1.1", "1.0.0.1")
+        val DNS_V6 = listOf("2606:4700:4700::1111", "2606:4700:4700::1001")
 
         fun parse(text: String): Account {
             val m = MiniJson.parseObject(text.trim()) ?: throw IllegalArgumentException("not JSON")

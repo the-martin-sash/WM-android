@@ -1,6 +1,7 @@
 package app.wm.android.ui
 
 import android.content.Context
+import android.net.ConnectivityManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -26,6 +27,7 @@ import app.wm.android.R
 import app.wm.android.Stage
 import app.wm.android.Store
 import app.wm.android.Wm
+import app.wm.android.net6
 import app.wm.core.*
 import java.io.File
 
@@ -87,8 +89,8 @@ fun AddressScreen(store: Store, back: () -> Unit, scanner: () -> Unit, save: () 
 }
 
 /** A scan started by hand; it lives as long as its screen. */
-class HandScan(context: Context, private val store: Store) {
-    private val env = Env(File(context.applicationInfo.nativeLibraryDir), File(context.noBackupFilesDir, "core"), {})
+class HandScan(private val app: Context, private val store: Store) {
+    private val env = Env(File(app.applicationInfo.nativeLibraryDir), File(app.noBackupFilesDir, "core"), {})
     private var cancel: Cancel? = null
     var running by mutableStateOf(false)
         private set
@@ -102,14 +104,16 @@ class HandScan(context: Context, private val store: Store) {
     var problem by mutableStateOf<Int?>(null)
         private set
 
-    fun start(protocol: Protocol, ports: List<Int>) {
+    fun start(protocol: Protocol, ports: List<Int>, v6: Boolean) {
         stop()
         val on = Wm.state.value
         // Cloudflare does not take two connections of one key, so beside a
         // working tunnel an account is used that the tunnel does not use
         val masque = if (on.stage == Stage.OFF || on.awg) store.account else store.spare
         val awg = store.awg.takeIf { on.stage == Stage.OFF || !on.awg }
+        val cm = app.getSystemService(ConnectivityManager::class.java)
         problem = when {
+            v6 && net6(cm.getLinkProperties(cm.activeNetwork)) == Net6.NONE -> R.string.scanner_no_v6
             store.account == null && store.awg == null -> R.string.scanner_no_account
             protocol == Protocol.AWG && awg == null || protocol != Protocol.AWG && masque == null ->
                 if (on.stage == Stage.OFF) R.string.scanner_no_account else R.string.scanner_turn_off
@@ -117,15 +121,15 @@ class HandScan(context: Context, private val store: Store) {
         }
         found = emptyList()
         if (problem != null) return
-        val plan = store.plan
+        val plan = store.plan()
         val names = plan.sni?.let { listOf(it) } ?: ScanPlan.DEFAULT_SNI
-        val ways = ScanPlan.byHand(protocol, ports, names, plan.mask)
+        val ways = ScanPlan.byHand(protocol, ports, names, plan.mask, v6)
         val c = Cancel()
         cancel = c
         running = true
         done = 0
         total = ways.size
-        Wm.note("Scan by hand: $protocol, ports $ports, ${ways.size} ways")
+        Wm.note("Scan by hand: $protocol, ports $ports, ${if (v6) "IPv6" else "IPv4"}, ${ways.size} ways")
         Thread({
             fun add(f: Scanner.Found) = synchronized(this) { if (cancel === c) found = (found + f).sortedBy { it.latencyMs } }
             try {
@@ -163,19 +167,25 @@ fun ScannerScreen(store: Store, back: () -> Unit, use: (Way) -> Unit) {
         else -> ScanPlan.PORTS + ScanPlan.EXTRA_PORTS
     }
     var ports by remember(protocol) { mutableStateOf(if (protocol == Protocol.AWG) all.toSet() else (all.toSet() intersect ScanPlan.PORTS.toSet())) }
+    var v6 by rememberSaveable { mutableStateOf(false) }
     var pick by remember { mutableStateOf<Way?>(null) }
     Page(stringResource(R.string.set_scanner), { scan.stop(); back() }, {
         val chosen = pick
         when {
             scan.running && chosen == null -> BigButton(stringResource(R.string.scanner_stop), outlined = true) { scan.stop() }
             chosen != null -> BigButton(stringResource(R.string.scanner_use)) { scan.stop(); use(chosen) }
-            else -> BigButton(stringResource(R.string.scanner_start), enabled = ports.isNotEmpty()) { scan.start(protocol, all.filter { it in ports }) }
+            else -> BigButton(stringResource(R.string.scanner_start), enabled = ports.isNotEmpty()) { scan.start(protocol, all.filter { it in ports }, v6) }
         }
     }) {
         Text(stringResource(R.string.set_protocol), Modifier.padding(bottom = 8.dp), Ink, style = Strong)
         FlowRow(Modifier.selectableGroup(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
             for (p in listOf(Protocol.H3, Protocol.H2, Protocol.AWG))
                 Chip(protocolName(p), protocol == p, Modifier.selectable(protocol == p, !scan.running, Role.RadioButton) { protocol = p })
+        }
+        Text(stringResource(R.string.scanner_family), Modifier.padding(top = 16.dp, bottom = 8.dp), Ink, style = Strong)
+        FlowRow(Modifier.selectableGroup(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+            for (f in listOf(false, true))
+                Chip(if (f) "IPv6" else "IPv4", v6 == f, Modifier.selectable(v6 == f, !scan.running, Role.RadioButton) { v6 = f })
         }
         Text(stringResource(R.string.scanner_ports), Modifier.padding(top = 16.dp, bottom = 8.dp), Ink, style = Strong)
         FlowRow(Modifier, Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {

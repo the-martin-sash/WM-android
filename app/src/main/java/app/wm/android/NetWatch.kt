@@ -2,14 +2,29 @@ package app.wm.android
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.telephony.TelephonyManager
+import app.wm.core.Net6
+import java.net.Inet4Address
+import java.net.Inet6Address
 import java.util.concurrent.ConcurrentHashMap
 
 /** The network under the tunnel (WM itself is outside its own VPN). */
-data class NetInfo(val network: Network, val cellular: Boolean, val captive: Boolean, val key: String)
+data class NetInfo(val network: Network, val cellular: Boolean, val captive: Boolean, val key: String, val net6: Net6)
+
+/** IPv6 of a network: a public address and a way out. IPv4 of a phone behind the operator's NAT64 is not listed among the addresses. */
+fun net6(p: LinkProperties?): Net6 {
+    if (p == null) return Net6.NONE
+    val v6 = p.linkAddresses.any { l ->
+        val a = l.address
+        // not fe80::, ::1, fc00::/7
+        a is Inet6Address && !a.isLinkLocalAddress && !a.isLoopbackAddress && (a.address[0].toInt() and 0xfe) != 0xfc
+    } && p.routes.any { it.isDefaultRoute && it.destination.address is Inet6Address }
+    return if (!v6) Net6.NONE else if (p.linkAddresses.any { it.address is Inet4Address }) Net6.BESIDE else Net6.ONLY
+}
 
 /**
  * Follows every network that is not a VPN. The default-network callback is not
@@ -35,7 +50,14 @@ class NetWatch(context: Context, private val changed: () -> Unit) {
                 c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
                 else -> "other"
             }
-            all[network] = NetInfo(network, cell, c.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL), key)
+            all[network] = NetInfo(network, cell, c.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL), key, net6(cm.getLinkProperties(network)))
+            refresh()
+        }
+
+        // addresses of one kind may come later than those of the other
+        override fun onLinkPropertiesChanged(network: Network, p: LinkProperties) {
+            val n = all[network] ?: return
+            all[network] = n.copy(net6 = net6(p))
             refresh()
         }
 

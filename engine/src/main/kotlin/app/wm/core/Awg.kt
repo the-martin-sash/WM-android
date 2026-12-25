@@ -50,9 +50,15 @@ object Awg {
         "162.159.192", "162.159.193", "162.159.195",
         "188.114.96", "188.114.97", "188.114.98", "188.114.99"
     )
+    /** Its IPv6 networks; the last two groups are an IPv4 address of [PREFIXES] (a29f:c0xx = 162.159.192.xx). */
+    val PREFIXES_V6 = listOf("2606:4700:d0::a29f:c0", "2606:4700:d1::a29f:c0")
     val PORTS = listOf(2408, 500, 1701, 4500)
 
-    fun isAddress(host: String) = PREFIXES.any { host.startsWith("$it.") }
+    fun isAddress(host: String) = PREFIXES.any { host.startsWith("$it.") } ||
+        listOf("2606:4700:d0:", "2606:4700:d1:", "2606:4700:100:").any { host.startsWith(it, ignoreCase = true) }
+
+    fun targetsV6(perPrefix: Int, mask: String, ports: List<Int> = PORTS): List<Way> =
+        PREFIXES_V6.flatMap { p -> (listOf(1) + (2..254).shuffled()).take(perPrefix).flatMap { h -> ports.map { Way(false, p + "%02x".format(h), it, mask, awg = true) } } }.shuffled()
 
     /** [perPrefix] addresses of every network, each on [ports], in a random order. */
     fun targets(perPrefix: Int, mask: String, ports: List<Int> = PORTS): List<Way> =

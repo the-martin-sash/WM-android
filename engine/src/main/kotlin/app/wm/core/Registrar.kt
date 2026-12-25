@@ -3,7 +3,9 @@ package app.wm.core
 import java.security.SecureRandom
 
 /** Gets a free WARP device from Cloudflare, over whichever road is open. */
-class Registrar(private val env: Env, private val cancel: Cancel) {
+class Registrar(private val env: Env, private val cancel: Cancel, private val v6First: Boolean = false) {
+    private val addresses = WarpApi.NEW_ADDRESSES.sortedBy { (':' in it) != v6First }
+
     /** Cloudflare itself answered with an error. */
     class Refused(val code: Int, step: String) : Exception("$step: HTTP $code")
 
@@ -53,7 +55,7 @@ class Registrar(private val env: Env, private val cancel: Cancel) {
         // from the same address would only get the same answer
         for (r in plainNew()) { attempt(r)?.let { return it }; if (refusals >= 2) break }
         if (refusals < 2) {
-            val old = Doh.resolve(WarpApi.HOST_OLD).take(2)
+            val old = Doh.resolve(WarpApi.HOST_OLD, v6First).take(2)
             for (ip in old) {
                 attempt(Road("${WarpApi.HOST_OLD} at $ip", WarpApi.HOST_OLD, Dialers.direct(ip)))?.let { return it }
                 if (refusals >= 2) break
@@ -64,11 +66,11 @@ class Registrar(private val env: Env, private val cancel: Cancel) {
         return viaOpera(make)
     }
 
-    fun plainNew() = WarpApi.NEW_ADDRESSES.map { Road("${WarpApi.HOST_NEW} at $it", WarpApi.HOST_NEW, Dialers.direct(it)) }
+    fun plainNew() = addresses.map { Road("${WarpApi.HOST_NEW} at $it", WarpApi.HOST_NEW, Dialers.direct(it)) }
 
     fun masked(oldAddresses: List<String>): List<Road> = HelloSplit.Mode.entries.flatMap { m ->
         listOfNotNull(
-            Road("${WarpApi.HOST_NEW}, cut hello ($m)", WarpApi.HOST_NEW, Dialers.split(WarpApi.NEW_ADDRESSES[0], m)),
+            Road("${WarpApi.HOST_NEW}, cut hello ($m)", WarpApi.HOST_NEW, Dialers.split(addresses[0], m)),
             oldAddresses.firstOrNull()?.let { Road("${WarpApi.HOST_OLD}, cut hello ($m)", WarpApi.HOST_OLD, Dialers.split(it, m)) }
         )
     }

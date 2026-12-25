@@ -116,6 +116,31 @@ class EngineTest {
         assertEquals("188.114.97.7:1701", fixedAwg.awgTargets().single().endpoint)
     }
 
+    @Test fun ipv6Ways() {
+        val none = Plan(null)
+        assertTrue((none.stages().flatten() + none.awgTargets() + none.steps(emptyList()).map { it.way }).none { it.v6 })
+        val old = Way(false, "2606:4700:103::1", 443, "ozon.ru")
+        assertEquals(emptyList(), none.keep(listOf(old)))
+
+        val beside = Plan(null, net6 = Net6.BESIDE)
+        assertEquals(listOf(false, false, true), beside.stages().take(3).map { s -> s.all { it.v6 } })
+        assertTrue(!beside.steps(emptyList())[0].way.v6 && beside.steps(emptyList()).last().way.v6)
+        assertEquals(old, beside.steps(listOf(old))[0].way)
+        assertTrue(beside.steps(listOf(old)).first { it.way.http2 }.way.v6)
+        assertTrue(beside.awgTargets().any { it.v6 })
+
+        val only = Plan(null, net6 = Net6.ONLY)
+        assertTrue(only.stages()[0].all { it.v6 } && only.steps(emptyList())[0].way.v6)
+        assertTrue(only.stages().flatten().any { !it.v6 })
+        assertTrue(Plan(null, Protocol.H2, net6 = Net6.ONLY).steps(emptyList())[0].way.let { it.v6 && it.http2 })
+
+        for (w in Awg.targetsV6(6, "wb.ru") + ScanPlan.byHand(Protocol.H3, listOf(443), listOf(""), "", v6 = true)) assertTrue(w.v6 && Net.isIp(w.host), w.host)
+        assertTrue(Awg.targetsV6(6, "wb.ru").all { Awg.isAddress(it.host) } && !Awg.isAddress(old.host))
+        // set by hand: tried whatever the network looks like
+        assertTrue(Plan(null, fixed = Endpoint("2606:4700:103::1", 443)).steps(emptyList()).isNotEmpty())
+        assertTrue(Plan(null, fixed = Endpoint("2606:4700:d0::a29f:c001", 2408)).awgTargets().single().v6)
+    }
+
     @Test fun updates() {
         fun list(vararg t: Pair<String, Boolean>) = MiniJson.write(t.map { mapOf("tag_name" to it.first, "prerelease" to it.second, "draft" to false) })
         // GitHub does not keep the order by number

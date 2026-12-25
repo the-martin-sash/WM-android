@@ -120,8 +120,8 @@ class Core private constructor(private val name: String, private val process: Pr
 
 class CoreFailed(message: String, val rejected: Boolean) : Exception(message)
 
-/** A running tunnel with its SOCKS5 server; [ipv6]: it carries IPv6 too. */
-class Tunnel(val way: Way, val socks: LocalSocks, val core: Core, val ipv6: Boolean) {
+/** A running tunnel with its SOCKS5 server; [ipv6]: our IPv6 address inside, blank = none. */
+class Tunnel(val way: Way, val socks: LocalSocks, val core: Core, val ipv6: String) {
     fun stop() = core.stop()
 
     companion object {
@@ -136,7 +136,7 @@ class Tunnel(val way: Way, val socks: LocalSocks, val core: Core, val ipv6: Bool
             cancel: Cancel, socks: LocalSocks = Net.newSocks()
         ): Pair<Tunnel, Long> {
             val config = env.secretFile(account.configFor(way))
-            return finish(config, way, socks, account.ipv6.isNotEmpty(), timeoutMs, cancel) {
+            return finish(config, way, socks, account.ipv6, timeoutMs, cancel) {
                 Core.start(
                     env, Core.USQUE, account.args(config.absolutePath, way, socks),
                     if (postQuantum) emptyMap() else mapOf("TRAMES_CLASSIC_KEX" to "1"),
@@ -150,13 +150,13 @@ class Tunnel(val way: Way, val socks: LocalSocks, val core: Core, val ipv6: Bool
             env: Env, account: AwgAccount, way: Way, timeoutMs: Long, cancel: Cancel, socks: LocalSocks = Net.newSocks()
         ): Pair<Tunnel, Long> {
             val config = env.secretFile(Awg.runConfig(account, way, socks, timeoutMs))
-            return finish(config, way, socks, account.ipv6.isNotEmpty(), timeoutMs, cancel) {
+            return finish(config, way, socks, account.ipv6, timeoutMs, cancel) {
                 Core.start(env, Core.AWG, listOf("run", "-c", config.absolutePath), emptyMap(), "READY", timeoutMs + 1_000, cancel)
             }
         }
 
         private fun finish(
-            config: File, way: Way, socks: LocalSocks, ipv6: Boolean, timeoutMs: Long, cancel: Cancel, start: () -> Core
+            config: File, way: Way, socks: LocalSocks, ipv6: String, timeoutMs: Long, cancel: Cancel, start: () -> Core
         ): Pair<Tunnel, Long> {
             try {
                 val core = start()
@@ -173,6 +173,18 @@ class Tunnel(val way: Way, val socks: LocalSocks, val core: Core, val ipv6: Bool
                 config.delete()
             }
         }
+    }
+
+    /**
+     * Does IPv6 work inside? Asked before the apps get it: they prefer it, and
+     * a tunnel that only pretends to carry it would leave them waiting.
+     */
+    fun carriesIpv6(): Boolean = ipv6.isNotEmpty() && try {
+        val inner = Dialers.socks(socks)
+        val r = Http.request("GET", "one.one.one.one", "/cdn-cgi/trace", { _, port, ms -> inner.dial(Account.DNS_V6[0], port, ms) }, timeoutMs = 4_000)
+        r.code == 200 && r.text.lines().any { it.startsWith("ip=") && ':' in it.drop(3) }
+    } catch (_: Exception) {
+        false
     }
 
     /** One real request through the tunnel; its time in ms or null. */

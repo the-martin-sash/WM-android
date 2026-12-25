@@ -44,6 +44,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :engine:test --stacktrace
       - run: chmod +x app/src/main/jniLibs/x86_64/* && ./gradlew :engine:live -q -Pcores="$PWD/app/src/main/jniLibs/x86_64"
+      - name: WARP over IPv6
+        run: bash tools/live6.sh "$PWD/app/src/main/jniLibs/x86_64"
 
   apk:
     needs: cores

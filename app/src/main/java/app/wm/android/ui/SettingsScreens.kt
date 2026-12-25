@@ -192,6 +192,12 @@ fun SettingsScreen(store: Store, account: Boolean, spare: Boolean, go: (Screen) 
         Item(stringResource(R.string.set_sni), stringResource(R.string.set_sni_note), sniName(store.sni ?: store.lastWay?.takeIf { !it.awg }?.sni ?: "ozon.ru")) { go(Screen.SNI) }
         Item(stringResource(R.string.set_keys), value = stringResource(if (store.postQuantum) R.string.keys_pq_short else R.string.keys_classic)) { go(Screen.KEYS) }
         Item(stringResource(R.string.set_scanner), stringResource(R.string.set_scanner_note)) { go(Screen.SCANNER) }
+        var ipv6 by remember { mutableStateOf(store.ipv6) }
+        Toggle(stringResource(R.string.set_ipv6), stringResource(if (ipv6) R.string.set_ipv6_on else R.string.set_ipv6_off), ipv6) {
+            ipv6 = it
+            store.ipv6 = it
+            Wm.send(c, WmService.APPS)
+        }
         Item(stringResource(R.string.set_always), stringResource(R.string.set_always_note), stringResource(R.string.open)) {
             try { c.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) } catch (_: Exception) {}
         }

@@ -118,15 +118,23 @@ class Scanner(
 object Ladder {
     class Step(val way: Way, val timeoutMs: Long)
 
-    fun steps(remembered: List<Way>, sni: String?): List<Step> {
+    fun steps(remembered: List<Way>, sni: String?, net6: Net6 = Net6.NONE): List<Step> {
         val name = sni ?: remembered.firstOrNull()?.sni ?: ScanPlan.DEFAULT_SNI[0]
         val known = remembered.map { if (sni != null) it.copy(sni = sni) else it }
-        val host = known.firstOrNull()?.host ?: ScanPlan.HOSTS[0]
+        val host = known.firstOrNull()?.host ?: if (net6 == Net6.ONLY) ScanPlan.HOSTS_V6[0] else ScanPlan.HOSTS[0]
+        val h2 = when (host) {
+            in ScanPlan.HOSTS_V6 -> ScanPlan.HOSTS_H2_V6[0]
+            in ScanPlan.HOSTS -> if (host in ScanPlan.HOSTS_H2) host else ScanPlan.HOSTS_H2[0]
+            else -> host
+        }
+        val v6 = if (net6 == Net6.NONE) emptyList() else listOf(
+            Step(Way(false, ScanPlan.HOSTS_V6[0], 443, name), 7_000), Step(Way(true, ScanPlan.HOSTS_H2_V6[0], 443, name), 7_000)
+        )
         val out = known.map { Step(it, 12_000) } + listOf(
             Step(Way(false, host, 443, name), 12_000),
             Step(Way(false, host, 8443, name), 12_000),
-            Step(Way(true, if (host in ScanPlan.HOSTS && host !in ScanPlan.HOSTS_H2) ScanPlan.HOSTS_H2[0] else host, 443, name), 12_000)
-        ) + ScanPlan.HOSTS.filter { it != host }.map { Step(Way(false, it, 443, name), 7_000) }
+            Step(Way(true, h2, 443, name), 12_000)
+        ) + ScanPlan.HOSTS.filter { it != host }.map { Step(Way(false, it, 443, name), 7_000) } + v6
         return out.distinctBy { it.way }
     }
 

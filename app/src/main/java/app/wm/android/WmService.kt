@@ -131,7 +131,9 @@ class WmService : VpnService() {
         /** Android's VPN interface; it and hev are touched only under [tunLock]. */
         @Volatile private var tun: ParcelFileDescriptor? = null
         private val tunLock = Any()
-        private var ipv6 = false
+        /** Our address inside the tunnel, blank = no IPv6 there. */
+        private var ipv6 = ""
+        private var ipv6Applied = false
         private var appsApplied = AppsMode.ALL to emptySet<String>()
         /** Since when the apps are without the tunnel (elapsedRealtime); 0 = it works or was never there. */
         @Volatile private var lostSince = 0L
@@ -201,8 +203,8 @@ class WmService : VpnService() {
             when {
                 everOn -> UiState(Stage.AGAIN, cellular = base?.cellular == true, hint = failed)
                 // a whole round has failed: go on trying without flicker
-                failed -> UiState(Stage.FAIL, cellular = base?.cellular == true, manual = store.plan.manual,
-                    noAccount = store.plan.let { if (it.masque) store.account == null && store.awg == null else store.awg == null })
+                failed -> UiState(Stage.FAIL, cellular = base?.cellular == true, manual = store.plan().manual,
+                    noAccount = store.plan().let { if (it.masque) store.account == null && store.awg == null else store.awg == null })
                 else -> first
             }
         )
@@ -275,7 +277,7 @@ class WmService : VpnService() {
             store.account?.let { return it }
             showBusy(UiState(Stage.TRY, attempt = 0))
             return try {
-                Registrar(env, round).register().also { store.account = it }
+                Registrar(env, round, v6First = base?.net6 == Net6.ONLY).register().also { store.account = it }
             } catch (e: Cancelled) {
                 throw e
             } catch (e: Exception) {
@@ -291,7 +293,7 @@ class WmService : VpnService() {
             store.awg?.let { return it }
             showBusy(UiState(Stage.TRY, attempt = 0))
             return try {
-                Registrar(env, round).registerAwg().also { store.awg = it }
+                Registrar(env, round, v6First = base?.net6 == Net6.ONLY).registerAwg().also { store.awg = it }
             } catch (e: Cancelled) {
                 throw e
             } catch (e: Exception) {
@@ -301,7 +303,7 @@ class WmService : VpnService() {
         }
 
         private fun connect(net: NetInfo): Tunnel? {
-            val plan = store.plan
+            val plan = store.plan(net.net6)
             val asked = synchronized(this) { scanAsked.also { scanAsked = false } }
             val remembered = if (asked) emptyList() else plan.keep(store.ways(net.key))
             // AmneziaWG worked here within the last day: not a minute of waiting for the
@@ -340,7 +342,7 @@ class WmService : VpnService() {
             fun scan(): List<Way> {
                 lastScan = SystemClock.elapsedRealtime()
                 lastNet = net.key
-                Wm.note("Scan on ${net.key}")
+                Wm.note("Scan on ${net.key}, IPv6: ${net.net6}")
                 val s = Scanner(env, main, pq, round, progress = { p ->
                     val st = UiState(Stage.SCAN, done = p.done, total = p.total, working = p.working)
                     if (asked) show(st) else showBusy(st)
@@ -432,7 +434,7 @@ class WmService : VpnService() {
             Wm.socks = t.socks
             everOn = true
             failed = false
-            show(UiState(Stage.ON, since = SystemClock.elapsedRealtime(), classicInstead = classicInstead, awg = t.way.awg, manual = !store.plan.masque))
+            show(UiState(Stage.ON, since = SystemClock.elapsedRealtime(), classicInstead = classicInstead, awg = t.way.awg, manual = !store.plan().masque))
             better = null
             nextLook = SystemClock.elapsedRealtime() + LOOK_MS
             var looking: Thread? = null
@@ -460,7 +462,7 @@ class WmService : VpnService() {
                 if (t.way.awg) {
                     // to the quicker way only while nobody uses the tunnel
                     better?.let { if (calm >= 3) return "${it.transport} works again" }
-                    if (better == null && now > nextLook && looking?.isAlive != true && store.plan.masque) {
+                    if (better == null && now > nextLook && looking?.isAlive != true && store.plan().masque) {
                         nextLook = now + LOOK_MS
                         looking = lookForMasque()
                     }
@@ -491,7 +493,7 @@ class WmService : VpnService() {
             val net = base ?: return null
             val cancel = round
             return Thread({
-                val found = store.plan.stages().firstOrNull().orEmpty().take(8).chunked(4).firstNotNullOfOrNull { some ->
+                val found = store.plan(net.net6).stages().firstOrNull().orEmpty().take(8).chunked(4).firstNotNullOfOrNull { some ->
                     try { Scanner(env, main, false, cancel).check(some).minByOrNull { it.latencyMs } } catch (_: Exception) { null }
                 }
                 if (cancel.cancelled) return@Thread
@@ -580,8 +582,16 @@ class WmService : VpnService() {
             }
         }
 
-        private fun raise(t: Tunnel? = null) = synchronized(tunLock) {
-            if (t != null) ipv6 = t.ipv6
+        private fun raise(t: Tunnel? = null) {
+            // outside the lock: it is a request
+            val inside = if (t != null && tun == null) (if (t.carriesIpv6()) t.ipv6 else "").also {
+                Wm.note(if (it.isEmpty()) "IPv6 in the tunnel: does not work" else "IPv6 in the tunnel: works")
+            } else null
+            synchronized(tunLock) { raise(inside) }
+        }
+
+        private fun raise(inside: String?) {
+            if (inside != null) ipv6 = inside
             if (tun == null) tun = establish()
             if (!Hev.running && !Hev.start(tun!!, socks, MTU)) throw IllegalStateException("the VPN interface did not start")
         }
@@ -590,8 +600,14 @@ class WmService : VpnService() {
             val b = Builder().setSession("WM").setMtu(MTU).setBlocking(false)
                 .addAddress(Hev.ADDRESS, 32).addRoute("0.0.0.0", 0)
             Account.DNS.forEach { b.addDnsServer(it) }
-            // without this Android keeps the apps from IPv6 while the VPN is up
-            if (ipv6) b.addAddress(Hev.ADDRESS6, 128).addRoute("::", 0)
+            ipv6Applied = store.ipv6
+            // The public address of our WARP device: with a private one (fd00::) the
+            // apps would take IPv4 wherever there is a choice. Without any address
+            // Android closes IPv6 for the apps while the VPN is up
+            if (ipv6Applied && ipv6.isNotEmpty()) {
+                b.addAddress(ipv6, 128).addRoute("::", 0)
+                Account.DNS_V6.forEach { b.addDnsServer(it) }
+            }
             if (Build.VERSION.SDK_INT >= 29) b.setMetered(false)
             b.setConfigureIntent(PendingIntent.getActivity(this@WmService, 0, Intent(this@WmService, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             val mode = store.appsInUse
@@ -613,18 +629,18 @@ class WmService : VpnService() {
             return b.establish() ?: throw IllegalStateException("Android did not open the VPN")
         }
 
-        /** Another choice of apps: a new interface in place of the old one, the tunnel to Cloudflare stays. */
+        /** Another choice of apps or of IPv6: a new interface in place of the old one, the tunnel to Cloudflare stays. */
         fun appsChanged() = Thread({
             synchronized(tunLock) {
                 val old = tun ?: return@Thread
-                if (end.cancelled || appsApplied == store.appsInUse to store.apps) return@Thread
+                if (end.cancelled || appsApplied == store.appsInUse to store.apps && ipv6Applied == store.ipv6) return@Thread
                 try {
                     val new = establish()
                     Hev.stop()
                     tun = new
                     old.close()
                     Hev.start(new, socks, MTU)
-                    Wm.note("Apps: ${store.appsInUse}")
+                    Wm.note("Apps: ${store.appsInUse}, IPv6: ${ipv6Applied && ipv6.isNotEmpty()}")
                 } catch (e: Exception) {
                     Wm.note("Apps: $e")
                 }

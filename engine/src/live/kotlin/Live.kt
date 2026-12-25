@@ -13,6 +13,15 @@ private fun step(name: String, block: () -> String) {
 fun main(args: Array<String>) {
     val env = Env(File(args[0]), File("build/live").apply { mkdirs() }) { println("        $it") }
     val cancel = Cancel()
+    when (args.getOrNull(1)) {
+        "outer" -> {
+            // an account for the tunnel that gives this machine IPv6, see tools/live6.sh
+            val a = Registrar(env, cancel).register()
+            File("build/live/outer.json").writeText(a.configFor(Way(true, ScanPlan.HOSTS_H2[0], 443, "ozon.ru")))
+            return
+        }
+        "v6" -> return overIpv6(env, cancel)
+    }
     val reg = Registrar(env, cancel)
     lateinit var account: Account
     step("register the way the app does") { account = reg.register(); "tunnel address ${account.ipv4}" }
@@ -75,6 +84,7 @@ fun main(args: Array<String>) {
         try {
             val trace = Http.request("GET", "www.cloudflare.com", "/cdn-cgi/trace", Dialers.socks(t.socks)).text
             check("warp=on" in trace) { trace }
+            check(t.carriesIpv6()) { "no IPv6 inside" }
             val wrong = SocksCheck.check(t.socks.host, t.socks.port, "x", "y", 3_000)
             check(!wrong.ok) { "SOCKS works without the login" }
             println("        $ms ms, warp=on, ${Http.speed(Scanner.SPEED_HOST, "/__down?bytes=20000000", Dialers.socks(t.socks), 8_000) * 8 / 1_000_000} Mbit/s")
@@ -95,6 +105,7 @@ fun main(args: Array<String>) {
         try {
             val trace = Http.request("GET", "www.cloudflare.com", "/cdn-cgi/trace", Dialers.socks(w.socks)).text
             check("warp=on" in trace) { trace }
+            check(w.carriesIpv6()) { "no IPv6 inside" }
             check(!SocksCheck.check(w.socks.host, w.socks.port, "x", "y", 3_000).ok) { "SOCKS works without the login" }
             "warp=on, ${Http.speed(Scanner.SPEED_HOST, "/__down?bytes=20000000", Dialers.socks(w.socks), 8_000) * 8 / 1_000_000} Mbit/s"
         } finally {
@@ -108,6 +119,34 @@ fun main(args: Array<String>) {
     step("tunnel with the post-quantum key exchange") { through(Way(false, host, 443, "ozon.ru"), true); "X25519MLKEM768 offered" }
     step("a dead address fails in time") {
         try { Tunnel.open(env, account, Way(false, "192.0.2.1", 443, ""), false, 5_000, cancel); error("connected?") } catch (e: CoreFailed) { e.message!! }
+    }
+    println(if (bad == 0) "all passed" else "$bad failed")
+    System.exit(if (bad == 0) 0 else 1)
+}
+
+/** Everything over IPv6 only: registration, both transports, AmneziaWG. */
+private fun overIpv6(env: Env, cancel: Cancel) {
+    val reg = Registrar(env, cancel, v6First = true)
+    var account: Account? = null
+    step("IPv6: registration") { reg.registerVia(reg.plainNew().first().also { check(':' in it.name) }).also { account = it }.ipv4 }
+    step("IPv6: old host, DNS over HTTPS") {
+        val ip = Doh.resolve(WarpApi.HOST_OLD, true).first().also { check(':' in it) { it } }
+        reg.registerVia(Registrar.Road("old host at $ip", WarpApi.HOST_OLD, Dialers.direct(ip))).ipv4 + " by $ip"
+    }
+    step("IPv6: cut hello") { reg.registerVia(reg.masked(emptyList()).first()).ipv4 }
+    val a = account ?: Registrar(env, cancel).register()
+    for (h2 in listOf(false, true)) step("IPv6: MASQUE, ${if (h2) "HTTP/2" else "HTTP/3"}") {
+        val ways = (ScanPlan.HOSTS_V6 + "2606:4700:103::3" + "2606:4700:102::2").flatMap { h -> (if (h2) listOf(443) else ScanPlan.PORTS).map { Way(h2, h, it, "ozon.ru") } }
+        val f = Scanner(env, a, false, cancel).check(ways)
+        check(f.isNotEmpty()) { "nothing works" }
+        f.joinToString { it.way.endpoint }
+    }
+    step("IPv6: AmneziaWG") {
+        val awg = reg.registerAwgVia(Registrar(env, cancel).plainNew().first())
+        val f = Awg.scan(env, awg, Awg.targetsV6(6, Awg.MASK), cancel)
+        check(f.isNotEmpty()) { "no handshake" }
+        Tunnel.openAwg(env, awg, f[0].way, 10_000, cancel).first.stop()
+        "${f.size} of 48 answer, tunnel through ${f[0].way.endpoint}"
     }
     println(if (bad == 0) "all passed" else "$bad failed")
     System.exit(if (bad == 0) 0 else 1)

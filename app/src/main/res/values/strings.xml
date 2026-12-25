@@ -172,4 +172,9 @@
     <string name="update_none">You have the newest version</string>
     <string name="update_failed">GitHub did not answer</string>
     <string name="download">Download</string>
+    <string name="set_ipv6">IPv6 in the tunnel</string>
+    <string name="set_ipv6_on">Apps use IPv6 through WARP</string>
+    <string name="set_ipv6_off">Apps have only IPv4, IPv6 is closed</string>
+    <string name="scanner_family">Addresses</string>
+    <string name="scanner_no_v6">This network has no IPv6.</string>
 </resources>

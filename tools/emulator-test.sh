@@ -58,6 +58,14 @@ wait_for SCAN 60 && { sleep 3; shot scan; }
 ok "connects on the first tap" 'wait_for ON 200'; sleep 2; shot on
 T="$(trace)"; echo "$T" | grep -E '^(HTTP|ip|warp|colo|loc|[Ll]ocation)|rror|nc:'
 ok "another app's traffic goes through WARP" 'echo "$T" | grep -q "warp=on"'
+trace6() { # over IPv6 only, to an address: names are not the question here
+  adb shell "(printf 'GET /cdn-cgi/trace HTTP/1.0\r\nHost: www.cloudflare.com\r\n\r\n'; sleep 4) | nc -6 2606:4700:4700::1111 80" 2>&1 | tr -d '\r'
+}
+if [ "$API" -ge 30 ]; then
+  T6="$(trace6)"; echo "$T6" | grep -E "^(HTTP|ip|warp)|nc:"
+  ok "IPv6 of another app goes through WARP" 'echo "$T6" | grep -q "warp=on" && echo "$T6" | grep -qE "^ip=.*:"'
+  ok "apps prefer IPv6" 'echo "$T" | grep -qE "^ip=.*:"'
+fi
 for i in $(seq 1 30); do log | grep -q "AmneziaWG account: created" && break; sleep 1; done
 ok "makes the spare account through the tunnel" 'log | grep -q "Spare account: created"'
 adb exec-out dumpsys notification --noredact | grep -A25 "pkg=$P" | grep -m2 -E "android.title|usesChrono" || true
@@ -88,6 +96,16 @@ ok "no core is left" '[ "$(core)" = 0 ]'
 tap "$(t Подключиться Connect)"
 ok "second connection needs no scan" 'wait_for ON 30'
 adb shell input tap $LOGO; sleep 3
+# --- IPv6 closed and open again, while connected
+if [ "$API" -ge 30 ]; then
+  adb shell input tap $LOGO; ok "connects before the IPv6 switch" 'wait_for ON 40'
+  tap "$(t Настройки Settings)"; sleep 2; tap "$(t 'IPv6 в туннеле' 'IPv6 in the tunnel')"; sleep 3; shot ipv6-off
+  ok "no IPv6 at all when switched off" '! trace6 | grep -q "warp="'
+  ok "IPv4 goes on" 'trace | tee /tmp/c | grep -q "warp=on" && ! grep -qE "^ip=.*:" /tmp/c'
+  tap "$(t 'IPv6 в туннеле' 'IPv6 in the tunnel')"; sleep 3
+  ok "IPv6 is back" 'trace6 | grep -q "warp=on"'
+  adb shell input keyevent BACK; sleep 1; adb shell input tap $LOGO; sleep 3
+fi
 # --- the pause switch
 if [ "$API" -ge 30 ]; then
   tap "$(t 'Пауза при обрыве' 'Pause on a lost link')"; PAUSE="$xy"; sleep 1; shot pause-off
