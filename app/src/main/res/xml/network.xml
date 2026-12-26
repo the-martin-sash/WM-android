@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 7 does not know the newer certificate authorities; GitHub uses one of them -->
+<network-security-config>
+    <base-config>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/roots" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
