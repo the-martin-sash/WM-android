@@ -210,6 +210,10 @@ adb shell input keyevent BACK; sleep 1; down; down
 tap "$(t 'Проверить новую версию' 'Check for a new version')"; sleep 8; shot updates
 adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
 ok "looks for a new version" 'adb shell cat /sdcard/u.xml | grep -qE "самая новая версия|Есть новая версия|newest version|There is a new version"'
+tap "$(t 'О приложении' About)"; sleep 2; shot about
+adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
+ok "the About page names the developer" 'adb shell cat /sdcard/u.xml | grep -q the_martin'
+adb shell input keyevent BACK; sleep 1
 adb shell input keyevent BACK; sleep 1
 tap "$(t Подключиться Connect)"; wait_for ON 60; log > "$OUT/log2.txt"
 adb logcat -d > "$OUT/logcat.txt"

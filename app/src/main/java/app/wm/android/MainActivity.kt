@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = !dark
                 }
             }
-            BackHandler(screen != Screen.MAIN) { if (screen == Screen.APPS) leaveApps() else screen = when (screen) { Screen.SETTINGS -> Screen.MAIN; Screen.LICENSES -> Screen.ABOUT; else -> Screen.SETTINGS } }
+            BackHandler(screen != Screen.MAIN) { if (screen == Screen.APPS) leaveApps() else screen = when (screen) { Screen.SETTINGS -> Screen.MAIN; else -> Screen.SETTINGS } }
             WmTheme {
                 when (screen) {
                     Screen.MAIN -> MainScreen(
@@ -95,8 +95,7 @@ class MainActivity : ComponentActivity() {
                         connect()
                     }
                     Screen.LOG -> LogScreen { screen = Screen.SETTINGS }
-                    Screen.ABOUT -> AboutScreen({ screen = Screen.SETTINGS }) { screen = Screen.LICENSES }
-                    Screen.LICENSES -> LicensesScreen { screen = Screen.ABOUT }
+                    Screen.ABOUT -> AboutScreen { screen = Screen.SETTINGS }
                 }
             }
         }

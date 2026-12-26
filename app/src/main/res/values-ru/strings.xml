@@ -62,7 +62,7 @@
     <string name="set_import_note">Если регистрация заблокирована</string>
     <string name="set_help">Помощь</string>
     <string name="set_log">Журнал подключений</string>
-    <string name="set_about">О приложении и лицензии</string>
+    <string name="set_about">О приложении</string>
     <string name="new_account_title">Создать новый аккаунт?</string>
     <string name="new_account_text">Нынешний аккаунт удалится с телефона. Если регистрация сейчас заблокирована, подключиться сможет только запасной аккаунт.</string>
     <string name="import_ok">Аккаунт загружен</string>
@@ -88,13 +88,8 @@
     <string name="log_text">Новое сверху. Ключей здесь нет, но видны адреса Cloudflare и время ваших подключений.</string>
     <string name="about_text">Неофициальный клиент Cloudflare WARP по протоколу MASQUE. Он не связан с Cloudflare. WARP – товарный знак Cloudflare. Программа предоставляется без каких-либо гарантий.</string>
     <string name="about_source">Исходный код WM</string>
-    <string name="about_base">WM сделан из частей этих приложений. AGPL-3.0</string>
-    <string name="about_usque">WARP по MASQUE. MIT</string>
-    <string name="about_hev">Трафик приложений в туннель. MIT</string>
-    <string name="about_opera">Запасная дорога для регистрации. MIT</string>
-    <string name="about_onest">Шрифт. SIL Open Font License</string>
+    <string name="about_base">WM сделан на основе Trames</string>
     <string name="about_terms">Условия Cloudflare WARP</string>
-    <string name="about_licenses">Тексты лицензий</string>
     <string name="again_direct">Пока интернет идёт напрямую, без туннеля</string>
     <string name="tile_direct">Без туннеля</string>
     <string name="apps">Приложения</string>
@@ -145,7 +140,6 @@
     <string name="scanner_no_account">Для этого протокола ещё нет аккаунта. Подключитесь один раз, и WM его создаст.</string>
     <string name="scanner_turn_off">Запасного аккаунта ещё нет. Выключите WM, чтобы сканировать с основным.</string>
     <string name="ms">%1$d мс</string>
-    <string name="about_awg">Запасной путь AmneziaWG. MIT</string>
     <string name="set_autostart">Подключать при включении телефона</string>
     <string name="set_license">Ключ WARP+</string>
     <string name="license_none">Нет</string>
@@ -176,4 +170,5 @@
     <string name="set_ipv6_off">У приложений только IPv4, IPv6 закрыт</string>
     <string name="scanner_family">Адреса</string>
     <string name="scanner_no_v6">В этой сети нет IPv6.</string>
+    <string name="about_author">Разработчик: the_martin</string>
 </resources>

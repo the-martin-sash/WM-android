@@ -100,6 +100,8 @@ jobs:
             unzip -l out/WM-*-universal.apk | grep -q "lib/$abi/lib$l.so" || { echo "no $l for $abi"; exit 1; }
           done; done
           (cd out && sha256sum *.apk > SHA256SUMS.txt)
+          { cat NOTICE; for f in licenses/*.txt; do printf '\n\n===== %s =====\n\n' "$(basename "$f" .txt)"; cat "$f"; done; } > out/LICENSES.txt
+          ! unzip -l out/WM-*-universal.apk | grep -E 'assets/.*(MIT|AGPL|OFL|hev|usque|lwip|gvisor)'
       - if: always()
         run: rm -f wm.keystore keystore.properties
       - uses: actions/upload-artifact@v4

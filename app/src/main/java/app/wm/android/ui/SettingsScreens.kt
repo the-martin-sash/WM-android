@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-enum class Screen { MAIN, SETTINGS, SNI, KEYS, LOG, ABOUT, LICENSES, APPS, PROTOCOL, ADDRESS, SCANNER, LICENSE }
+enum class Screen { MAIN, SETTINGS, SNI, KEYS, LOG, ABOUT, APPS, PROTOCOL, ADDRESS, SCANNER, LICENSE }
 
 @Composable
 internal fun Page(title: String, back: () -> Unit, bottom: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
@@ -313,32 +313,15 @@ fun LogScreen(back: () -> Unit) {
 }
 
 @Composable
-fun AboutScreen(back: () -> Unit, licenses: () -> Unit) {
+fun AboutScreen(back: () -> Unit) {
     val c = LocalContext.current
     Page(stringResource(R.string.set_about), back) {
         Text("WM (Warp Masque) ${BuildConfig.VERSION_NAME}", color = Ink, style = Strong)
+        Text(stringResource(R.string.about_author), Modifier.padding(top = 4.dp), Ink, style = Body.copy(fontSize = 16.sp))
         Text(stringResource(R.string.about_text), Modifier.padding(vertical = 12.dp), Ink, style = Body.copy(fontSize = 16.sp))
         fun link(url: String): () -> Unit = { try { c.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) } catch (_: Exception) {} }
-        Item(stringResource(R.string.about_source), "AGPL-3.0", onClick = link("https://github.com/the-martin-sash/WM-android"))
-        Item("Trames, SlipNet", stringResource(R.string.about_base), onClick = link("https://github.com/the-martin-sash/Trames"))
-        Item("usque", stringResource(R.string.about_usque), onClick = link("https://github.com/Diniboy1123/usque"))
-        Item("amneziawg-go", stringResource(R.string.about_awg), onClick = link("https://github.com/amnezia-vpn/amneziawg-go"))
-        Item("hev-socks5-tunnel", stringResource(R.string.about_hev), onClick = link("https://github.com/heiher/hev-socks5-tunnel"))
-        Item("opera-proxy", stringResource(R.string.about_opera), onClick = link("https://github.com/Alexey71/opera-proxy"))
-        Item("Onest", stringResource(R.string.about_onest), onClick = link("https://github.com/simpals/onest"))
-        Item(stringResource(R.string.about_licenses), onClick = licenses)
+        Item(stringResource(R.string.about_source), "GitHub", onClick = link("https://github.com/the-martin-sash/WM-android"))
+        Item("Trames", stringResource(R.string.about_base), onClick = link("https://github.com/the-martin-sash/Trames"))
         Item(stringResource(R.string.about_terms), "cloudflare.com", onClick = link("https://www.cloudflare.com/application/terms/"))
-    }
-}
-
-@Composable
-fun LicensesScreen(back: () -> Unit) {
-    val c = LocalContext.current
-    var name by rememberSaveable { mutableStateOf<String?>(null) }
-    val files = remember { c.assets.list("")!!.filter { it.endsWith(".txt") } }
-    val shown = name
-    Page(shown?.removeSuffix(".txt") ?: stringResource(R.string.about_licenses), { if (shown != null) name = null else back() }) {
-        if (shown == null) files.forEach { Item(it.removeSuffix(".txt")) { name = it } }
-        else Text(remember(shown) { c.assets.open(shown).bufferedReader().use { it.readText() } }, color = Ink, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp)
     }
 }

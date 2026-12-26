@@ -63,7 +63,7 @@
     <string name="set_import_note">If registration is blocked</string>
     <string name="set_help">Help</string>
     <string name="set_log">Connection log</string>
-    <string name="set_about">About and licences</string>
+    <string name="set_about">About</string>
     <string name="new_account_title">Create a new account?</string>
     <string name="new_account_text">The present account will be deleted from the phone. If registration is blocked now, only a spare account can connect.</string>
     <string name="import_ok">The account is loaded</string>
@@ -89,13 +89,8 @@
     <string name="log_text">Newest first. It has no keys, but shows Cloudflare addresses and the times of your connections.</string>
     <string name="about_text">An unofficial client for Cloudflare WARP over MASQUE. It is not connected with Cloudflare. WARP is a trademark of Cloudflare. The program comes without any warranty.</string>
     <string name="about_source">Source code of WM</string>
-    <string name="about_base">WM is made from parts of these apps. AGPL-3.0</string>
-    <string name="about_usque">WARP over MASQUE. MIT</string>
-    <string name="about_hev">Traffic from the apps to the tunnel. MIT</string>
-    <string name="about_opera">Spare road for registration. MIT</string>
-    <string name="about_onest">Font. SIL Open Font License</string>
+    <string name="about_base">WM is based on Trames</string>
     <string name="about_terms">Cloudflare WARP terms</string>
-    <string name="about_licenses">Licence texts</string>
     <string name="again_direct">For now the internet goes directly, without the tunnel</string>
     <string name="tile_direct">Without the tunnel</string>
     <string name="apps">Apps</string>
@@ -146,7 +141,6 @@
     <string name="scanner_no_account">There is no account for this protocol yet. Connect once, and WM will create it.</string>
     <string name="scanner_turn_off">There is no spare account yet. Turn WM off to scan with the main one.</string>
     <string name="ms">%1$d ms</string>
-    <string name="about_awg">The spare way AmneziaWG. MIT</string>
     <string name="set_autostart">Connect when the phone starts</string>
     <string name="set_license">WARP+ key</string>
     <string name="license_none">None</string>
@@ -177,4 +171,5 @@
     <string name="set_ipv6_off">Apps have only IPv4, IPv6 is closed</string>
     <string name="scanner_family">Addresses</string>
     <string name="scanner_no_v6">This network has no IPv6.</string>
+    <string name="about_author">Developer: the_martin</string>
 </resources>

@@ -37,4 +37,4 @@ WM is an unofficial one-button Android client for Cloudflare WARP over MASQUE. I
 
 ## Лицензия
 
-[AGPL-3.0](LICENSE). WM – новое приложение, часть его кода взята из [Trames](https://github.com/the-martin-sash/Trames), форка [SlipNet](https://github.com/anonvector/SlipNet), и изменена; подробности в [NOTICE](NOTICE). Тексты лицензий остальных частей – в [licenses](licenses).
+[AGPL-3.0](LICENSE). WM – новое приложение, часть его кода взята из [Trames](https://github.com/the-martin-sash/Trames), форка [SlipNet](https://github.com/anonvector/SlipNet), и изменена; подробности в [NOTICE](NOTICE). Тексты лицензий остальных частей – в [licenses](licenses) и в файле `LICENSES.txt` рядом с каждым выпуском. Разработчик – the_martin.

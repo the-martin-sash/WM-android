@@ -19,7 +19,7 @@ Programs and libraries inside the APK:
       hev-socks5-tunnel as changed in SlipNet
   Onest font, SIL Open Font License 1.1
   AndroidX, Jetpack Compose, Kotlin, Apache License 2.0
-Their licence texts are in the folder licenses and in the app.
+Their licence texts are in the folder licenses and in LICENSES.txt beside every release.
 
 WARP API requests follow ViRb3/wgcf (MIT). The idea of cutting the ClientHello
 comes from ByeDPI. WARP is a trademark of Cloudflare; WM is not connected with it.

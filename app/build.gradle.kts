@@ -7,8 +7,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val appVersionName = "0.5.0"
-val appVersionCode = 5
+val appVersionName = "0.5.1"
+val appVersionCode = 6
 
 // Made by CI from the repository secrets; without it the APK gets the debug key
 val signing = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { f ->
@@ -58,7 +58,6 @@ android {
     }
     androidResources { localeFilters += listOf("en", "ru") }
 
-    sourceSets["main"].assets.srcDir(rootProject.file("licenses"))
     externalNativeBuild { ndkBuild { path = file("src/main/cpp/Android.mk") } }
     packaging {
         jniLibs {
