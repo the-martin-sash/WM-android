@@ -6,6 +6,9 @@ data class Update(val name: String, val url: String)
 object Updates {
     const val HOST = "api.github.com"
     const val PATH = "/repos/the-martin-sash/WM-android/releases?per_page=30"
+    /** The same list as a feed. GitHub's API allows 60 questions an hour from one address, and WARP's addresses are shared by many. */
+    const val FEED_HOST = "github.com"
+    const val FEED_PATH = "/the-martin-sash/WM-android/releases.atom"
     private const val PAGE = "https://github.com/the-martin-sash/WM-android/releases/tag/"
 
     /** WARP+ keys: three groups of eight. */
@@ -20,6 +23,23 @@ object Updates {
     fun pick(json: String, version: String, testBuild: Int): Update? {
         val list = (MiniJson.parse(json) as? List<Map<String, Any?>>).orEmpty().filter { it["draft"] != true }
         val tags = list.mapNotNull { r -> (r["tag_name"] as? String)?.let { it to (r["prerelease"] == true) } }
+        return choose(tags, version, testBuild)
+    }
+
+    /** From the feed: it does not tell test builds from releases, but their tags do. */
+    fun pickFromFeed(xml: String, version: String, testBuild: Int): Update? =
+        choose(Regex("/WM-android/releases/tag/([A-Za-z0-9._-]+)").findAll(xml).map { it.groupValues[1] to false }.distinct().toList(), version, testBuild)
+
+    /** Asks GitHub, the feed if the API refuses. */
+    fun ask(dialer: Dialer, version: String, testBuild: Int): Update? {
+        val r = Http.request("GET", HOST, PATH, dialer, mapOf("Accept" to "application/vnd.github+json"), timeoutMs = 10_000)
+        if (r.code == 200) return pick(r.text, version, testBuild)
+        val feed = Http.request("GET", FEED_HOST, FEED_PATH, dialer, timeoutMs = 10_000)
+        if (feed.code != 200 || "<feed" !in feed.text) throw java.io.IOException("GitHub: HTTP ${r.code}, feed: HTTP ${feed.code}")
+        return pickFromFeed(feed.text, version, testBuild)
+    }
+
+    private fun choose(tags: List<Pair<String, Boolean>>, version: String, testBuild: Int): Update? {
         val stable = tags.filter { !it.second && it.first.startsWith("v") }.mapNotNull { (t, _) -> parts(t.drop(1))?.let { t to it } }
             .maxWithOrNull { a, b -> compare(a.second, b.second) }
         val mine = parts(version) ?: return null

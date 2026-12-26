@@ -153,6 +153,10 @@ class EngineTest {
         assertEquals("0.10.0", Updates.pick(both, "0.10.0", 11)?.name)
         assertNull(Updates.pick(both, "0.10.0", 0))
         assertEquals("test-12", Updates.pick(both, "0.11.0", 11)?.name)
+        fun feed(vararg t: String) = "<feed>" + t.joinToString("") { """<link href="https://github.com/the-martin-sash/WM-android/releases/tag/$it"/>""" }
+        assertEquals("test-22", Updates.pickFromFeed(feed("test-9", "test-22"), "0.5.1", 21)?.name)
+        assertEquals("0.6.0", Updates.pickFromFeed(feed("test-22", "v0.6.0"), "0.5.1", 0)?.name)
+        assertNull(Updates.pickFromFeed(feed("test-22"), "0.5.1", 0))
         assertNull(Updates.pick("{}", "0.1.0", 1))
         assertTrue(Updates.isLicense("abcd1234-ABCD1234-00000000") && !Updates.isLicense("abcd1234-ABCD1234"))
     }

@@ -75,9 +75,11 @@ fun main(args: Array<String>) {
         } finally { t.stop() }
     }
     step("list of releases") {
-        val r = Http.request("GET", Updates.HOST, Updates.PATH, Dialer { h, p, ms -> Dialers.direct(java.net.InetAddress.getByName(h).hostAddress).dial(h, p, ms) })
-        check(r.code == 200) { "HTTP ${r.code}" }
-        "${Updates.pick(r.text, "0.1.0", 1)}, ${r.body.size / 1024} KB"
+        val d = Dialer { h, p, ms -> Dialers.direct(java.net.InetAddress.getByName(h).hostAddress).dial(h, p, ms) }
+        val feed = Updates.pickFromFeed(Http.request("GET", Updates.FEED_HOST, Updates.FEED_PATH, d).text, "0.1.0", 1)
+        val any = Updates.ask(d, "0.1.0", 1)
+        check(feed != null && any != null) { "feed: $feed, either: $any" }
+        "$any, feed: ${feed.name}"
     }
     fun through(way: Way, pq: Boolean) {
         val (t, ms) = Tunnel.open(env, account, way, pq, 12_000, cancel)

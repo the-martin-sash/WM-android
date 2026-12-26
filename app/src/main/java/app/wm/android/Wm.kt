@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.StateFlow
 import app.wm.core.Dialer
 import app.wm.core.Dialers
 import app.wm.core.Doh
-import app.wm.core.Http
 import app.wm.core.LocalSocks
 import app.wm.core.Update
 import app.wm.core.Updates
@@ -79,9 +78,7 @@ fun checkForUpdate(store: Store, dialer: Dialer? = Wm.socks?.let { Dialers.socks
         val ip = Doh.resolve(host).firstOrNull() ?: throw java.io.IOException("no address of $host")
         Dialers.direct(ip).dial(host, port, ms)
     }
-    val r = Http.request("GET", Updates.HOST, Updates.PATH, d, mapOf("Accept" to "application/vnd.github+json"), timeoutMs = 10_000)
-    if (r.code != 200) throw java.io.IOException("GitHub: HTTP ${r.code}")
-    val u = Updates.pick(r.text, BuildConfig.VERSION_NAME, BuildConfig.TEST_BUILD)
+    val u = Updates.ask(d, BuildConfig.VERSION_NAME, BuildConfig.TEST_BUILD)
     store.update = u
     store.updatesCheckedAt = System.currentTimeMillis()
     return u

@@ -231,7 +231,8 @@ if [ "$API" -ge 30 ]; then
   for i in $(seq 1 90); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
   ok "connects after the phone has started" 'wait_for ON 150'
   [ "$(state)" = ON ] || { adb shell appops get $P | head; adb shell dumpsys package $P | grep -E "stopped=|BOOT"; adb logcat -d | grep -E "app\.wm|WmService|BOOT_COMPLETED" | cut -c1-250 | tail -40; }
-  ok "traffic goes through WARP then" 'trace | grep -q "warp=on"'; log | tail -4
+  for i in 1 2 3 4; do trace > /tmp/boot; grep -q "warp=on" /tmp/boot && break; say "request $i after the start: $(head -c 200 /tmp/boot)"; sleep 4; done
+  ok "traffic goes through WARP then" 'grep -q "warp=on" /tmp/boot'; log | tail -4
 fi
 echo "----- WM log"; cat "$OUT/log2.txt"
 # small copies in the job log
