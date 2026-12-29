@@ -79,7 +79,7 @@ fun main(args: Array<String>) {
         val feed = Updates.pickFromFeed(Http.request("GET", Updates.FEED_HOST, Updates.FEED_PATH, d).text, "0.1.0", 1)
         val any = Updates.ask(d, "0.1.0", 1, listOf("arm64-v8a"))
         check(feed != null && any != null) { "feed: $feed, either: $any" }
-        val f = java.io.File.createTempFile("wm", ".apk")
+        val f = java.io.File.createTempFile("wm-release", ".apk")
         Updates.download(any, f, cancel, { d }) {}
         "${any.name}, ${any.file}, ${f.length()} bytes, SHA-256 is right, feed: ${feed.name}"
     }
