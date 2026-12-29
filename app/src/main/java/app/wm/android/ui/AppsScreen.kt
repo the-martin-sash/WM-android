@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -32,6 +34,7 @@ import app.wm.android.Torrents
 import app.wm.android.R
 import app.wm.android.Store
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private class AppItem(val id: String, val name: String)
@@ -73,7 +76,16 @@ fun AppsScreen(store: Store, back: () -> Unit) {
         IconButton(back, Modifier.padding(top = 8.dp).offset(x = (-12).dp).size(48.dp)) {
             Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back), Modifier.size(26.dp), Ink)
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+        val list = rememberLazyListState()
+        var typing by remember { mutableStateOf(false) }
+        // the keyboard leaves little room: the search field goes to the top, its results under it
+        LaunchedEffect(typing, find) {
+            if (!typing) return@LaunchedEffect
+            delay(350)
+            val above = 1 + AppsMode.entries.size + if (mode == AppsMode.EXCEPT) 1 + (if (direct) torrents.orEmpty().size else 0) else 0
+            list.animateScrollToItem(above)
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), list) {
             item { Text(stringResource(R.string.apps), Modifier.padding(top = 8.dp, bottom = 12.dp).semantics { heading() }, Ink, style = Heading) }
             items(AppsMode.entries) { m ->
                 Row(
@@ -106,7 +118,7 @@ fun AppsScreen(store: Store, back: () -> Unit) {
             if (mode != AppsMode.ALL) {
                 item {
                     OutlinedTextField(
-                        find, { find = it.take(100) }, Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), textStyle = Body,
+                        find, { find = it.take(100) }, Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp).onFocusChanged { typing = it.isFocused }, textStyle = Body,
                         placeholder = { Text(stringResource(R.string.apps_find), style = Body, color = Quiet) }, singleLine = true, shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.White, unfocusedContainerColor = Color.White)
                     )

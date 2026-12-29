@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
             WmTheme {
                 when (screen) {
                     Screen.MAIN -> MainScreen(
-                        state, !hasAccount, appsSummary(remember(screen, resumed) { AppsRule.of(this, store) }), pause, found?.name?.takeIf { it != skipped }, { openUpdate(Screen.MAIN) }, ::press, { screen = Screen.SETTINGS }, ::pickFile,
+                        state, !hasAccount, appsSummary(remember(screen, resumed, state.stage) { AppsRule.of(this, store) }), pause, found?.name?.takeIf { it != skipped }, { openUpdate(Screen.MAIN) }, ::press, { screen = Screen.SETTINGS }, ::pickFile,
                         onApps = { screen = Screen.APPS }, onPause = { pause = it; store.pause = it },
                         onAuto = { store.backToAuto(); connect() }
                     )

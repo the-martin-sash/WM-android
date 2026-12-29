@@ -77,9 +77,11 @@ fun main(args: Array<String>) {
     step("list of releases") {
         val d = Dialer { h, p, ms -> Dialers.direct(java.net.InetAddress.getByName(h).hostAddress).dial(h, p, ms) }
         val feed = Updates.pickFromFeed(Http.request("GET", Updates.FEED_HOST, Updates.FEED_PATH, d).text, "0.1.0", 1)
-        val any = Updates.ask(d, "0.1.0", 1)
+        val any = Updates.ask(d, "0.1.0", 1, listOf("arm64-v8a"))
         check(feed != null && any != null) { "feed: $feed, either: $any" }
-        "$any, feed: ${feed.name}"
+        val f = java.io.File.createTempFile("wm", ".apk")
+        Updates.download(any, f, cancel, { d }) {}
+        "${any.name}, ${any.file}, ${f.length()} bytes, SHA-256 is right, feed: ${feed.name}"
     }
     fun through(way: Way, pq: Boolean) {
         val (t, ms) = Tunnel.open(env, account, way, pq, 12_000, cancel)
