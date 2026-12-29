@@ -102,6 +102,14 @@ jobs:
           (cd out && sha256sum *.apk > SHA256SUMS.txt)
           { cat NOTICE; for f in licenses/*.txt; do printf '\n\n===== %s =====\n\n' "$(basename "$f" .txt)"; cat "$f"; done; } > out/LICENSES.txt
           ! unzip -l out/WM-*-universal.apk | grep -E 'assets/.*(MIT|AGPL|OFL|hev|usque|lwip|gvisor)'
+      - name: An old test build and an app for magnet links, for the emulators only
+        run: |
+          mkdir old && bash tools/magnet-app.sh old/magnet.apk
+          ./gradlew :app:assembleRelease && cp app/build/outputs/apk/release/WM-*-x86_64.apk old/old.apk
+        env:
+          WM_TEST_BUILD: '1'
+      - uses: actions/upload-artifact@v4
+        with: { name: old, path: old, retention-days: 7 }
       - if: always()
         run: rm -f wm.keystore keystore.properties
       - uses: actions/upload-artifact@v4
@@ -110,7 +118,7 @@ jobs:
   emulator:
     needs: apk
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -121,6 +129,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: apk, path: out }
+      - uses: actions/download-artifact@v4
+        with: { name: old, path: old }
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
@@ -132,7 +142,9 @@ jobs:
           profile: pixel_5
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
-          script: bash tools/emulator-test.sh out/WM-*-x86_64.apk shots
+          script: bash tools/emulator-test.sh out/WM-*-x86_64.apk shots old/old.apk old/magnet.apk
+        env:
+          GH_TOKEN: ${{ github.token }}
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: 'shots-${{ matrix.api }}', path: shots, retention-days: 7 }
@@ -145,13 +157,17 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: apk, path: out }
+      # WM shows the list from the release's text as "What's new"
+      - run: |
+          { cat WHATSNEW.md; printf '\nТестовая сборка, а не стабильный релиз. Коммит %s.\n' "$GITHUB_SHA"; } > test-notes.md
       - if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
           name: WM ${{ needs.apk.outputs.version }}
-          generate_release_notes: true
+          body_path: WHATSNEW.md
           files: out/*
       - if: github.ref_type == 'branch'
         uses: softprops/action-gh-release@v2
@@ -159,9 +175,7 @@ jobs:
           tag_name: test-${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           name: WM ${{ needs.apk.outputs.version }} — тестовая сборка ${{ github.run_number }}
-          body: |
-            Тестовая сборка, а не стабильный релиз. Коммит ${{ github.sha }}.
-            Для современного телефона скачайте `arm64-v8a`, если не уверены – `universal`.
+          body_path: test-notes.md
           files: out/*
           prerelease: true
           make_latest: false

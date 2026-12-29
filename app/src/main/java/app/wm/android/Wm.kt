@@ -7,12 +7,7 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import app.wm.core.Dialer
-import app.wm.core.Dialers
-import app.wm.core.Doh
 import app.wm.core.LocalSocks
-import app.wm.core.Update
-import app.wm.core.Updates
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -72,22 +67,11 @@ object Wm {
     }
 }
 
-/** Asks GitHub for a newer build and remembers the answer; through the tunnel when there is one. Blocking. */
-fun checkForUpdate(store: Store, dialer: Dialer? = Wm.socks?.let { Dialers.socks(it) }): Update? {
-    val d = dialer ?: Dialer { host, port, ms ->
-        val ip = Doh.resolve(host).firstOrNull() ?: throw java.io.IOException("no address of $host")
-        Dialers.direct(ip).dial(host, port, ms)
-    }
-    val u = Updates.ask(d, BuildConfig.VERSION_NAME, BuildConfig.TEST_BUILD)
-    store.update = u
-    store.updatesCheckedAt = System.currentTimeMillis()
-    return u
-}
-
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
         killLeftovers()
+        Updater.init(this)
         Wm.note("WM ${BuildConfig.VERSION_NAME}, Android ${Build.VERSION.RELEASE}, ${Build.SUPPORTED_ABIS.firstOrNull()}")
     }
 

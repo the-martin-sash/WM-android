@@ -134,7 +134,7 @@ object Ladder {
             Step(Way(false, host, 443, name), 12_000),
             Step(Way(false, host, 8443, name), 12_000),
             Step(Way(true, h2, 443, name), 12_000)
-        ) + ScanPlan.HOSTS.filter { it != host }.map { Step(Way(false, it, 443, name), 7_000) } + v6
+        ) + ScanPlan.HOSTS_H2.filter { h2 in ScanPlan.HOSTS_H2 && it != h2 }.map { Step(Way(true, it, 443, name), 7_000) } + ScanPlan.HOSTS.filter { it != host }.map { Step(Way(false, it, 443, name), 7_000) } + v6
         return out.distinctBy { it.way }
     }
 

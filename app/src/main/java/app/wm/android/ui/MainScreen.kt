@@ -47,7 +47,7 @@ private const val TERMS = "https://www.cloudflare.com/application/terms/"
 
 @Composable
 fun MainScreen(
-    s: UiState, firstRun: Boolean, apps: String, pause: Boolean, update: Boolean,
+    s: UiState, firstRun: Boolean, apps: String, pause: Boolean, update: String?, onUpdate: () -> Unit,
     onPress: () -> Unit, onSettings: () -> Unit, onImport: () -> Unit, onApps: () -> Unit, onPause: (Boolean) -> Unit, onAuto: () -> Unit
 ) {
     val on = s.stage == Stage.ON
@@ -67,11 +67,15 @@ fun MainScreen(
         val full = maxHeight
         // a large font on a small screen: the page scrolls instead of being cut
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = full), Arrangement.SpaceBetween, Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp, end = 16.dp), horizontalArrangement = Arrangement.End) {
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp, start = 28.dp, end = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    if (update != null) Text(
+                        stringResource(R.string.update_out, update), Modifier.clickable(role = Role.Button, onClick = onUpdate).heightIn(min = 48.dp).wrapContentHeight(),
+                        ink, style = Strong.copy(fontSize = 16.sp, textDecoration = TextDecoration.Underline)
+                    )
+                }
                 IconButton(onSettings, Modifier.size(48.dp)) {
                     Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings), Modifier.size(26.dp), ink)
-                    // a new version is waiting there
-                    if (update) Box(Modifier.offset(14.dp, (-12).dp).size(9.dp).clip(CircleShape).background(ink))
                 }
             }
             Column(

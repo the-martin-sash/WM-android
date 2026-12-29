@@ -134,7 +134,7 @@ class WmService : VpnService() {
         /** Our address inside the tunnel, blank = no IPv6 there. */
         private var ipv6 = ""
         private var ipv6Applied = false
-        private var appsApplied = AppsMode.ALL to emptySet<String>()
+        private var appsApplied = AppsRule(AppsMode.ALL, emptySet(), 0)
         /** Since when the apps are without the tunnel (elapsedRealtime); 0 = it works or was never there. */
         @Volatile private var lostSince = 0L
         private var tunnel: Tunnel? = null
@@ -446,6 +446,7 @@ class WmService : VpnService() {
             var lastTick = lastCheck
             val spareAt = lastCheck + SPARE_AFTER_MS
             var spareAsked = false
+            var updateAt = lastCheck + 3600_000
             while (true) {
                 val awake = power.isInteractive
                 round.sleep(if (awake) 1_000 else 3_000)
@@ -474,6 +475,11 @@ class WmService : VpnService() {
                 if (!spareAsked && now > spareAt) {
                     spareAsked = true
                     chores(t)
+                }
+                // WM stays connected for weeks: once a day is counted inside
+                if (now > updateAt) {
+                    updateAt = now + 3600_000
+                    Thread({ lookForUpdate(t) }, "wm-update-look").apply { isDaemon = true }.start()
                 }
                 if (need && lost == 0L) {
                     if (t.check(7_000) == null) {
@@ -576,7 +582,10 @@ class WmService : VpnService() {
         private fun lookForUpdate(t: Tunnel) {
             if (!store.checkUpdates || System.currentTimeMillis() - store.updatesCheckedAt in 0..Store.DAY) return
             try {
-                checkForUpdate(store, Dialers.socks(t.socks))?.let { Wm.note("New version: ${it.name}") }
+                Updater.look(this@WmService, store, Dialers.socks(t.socks))?.let {
+                    Wm.note("New version: ${it.name}")
+                    Updater.tell(this@WmService, store, it)
+                }
             } catch (e: Exception) {
                 Wm.note("Look for a new version: ${e.message}")
             }
@@ -610,9 +619,9 @@ class WmService : VpnService() {
             }
             if (Build.VERSION.SDK_INT >= 29) b.setMetered(false)
             b.setConfigureIntent(PendingIntent.getActivity(this@WmService, 0, Intent(this@WmService, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
-            val mode = store.appsInUse
-            appsApplied = mode to store.apps
-            val chosen = store.apps.filter { it != packageName }
+            appsApplied = AppsRule.of(this@WmService, store)
+            val mode = appsApplied.mode
+            val chosen = appsApplied.apps.filter { it != packageName }
             var allowed = 0
             for (app in chosen) try {
                 when (mode) {
@@ -633,14 +642,14 @@ class WmService : VpnService() {
         fun appsChanged() = Thread({
             synchronized(tunLock) {
                 val old = tun ?: return@Thread
-                if (end.cancelled || appsApplied == store.appsInUse to store.apps && ipv6Applied == store.ipv6) return@Thread
+                if (end.cancelled || appsApplied == AppsRule.of(this@WmService, store) && ipv6Applied == store.ipv6) return@Thread
                 try {
                     val new = establish()
                     Hev.stop()
                     tun = new
                     old.close()
                     Hev.start(new, socks, MTU)
-                    Wm.note("Apps: ${store.appsInUse}, IPv6: ${ipv6Applied && ipv6.isNotEmpty()}")
+                    Wm.note("Apps: ${appsApplied.mode} ${appsApplied.apps.size}, torrent clients: ${appsApplied.torrents}, IPv6: ${ipv6Applied && ipv6.isNotEmpty()}")
                 } catch (e: Exception) {
                     Wm.note("Apps: $e")
                 }

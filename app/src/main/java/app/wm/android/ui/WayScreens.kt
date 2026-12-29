@@ -56,6 +56,8 @@ fun ProtocolScreen(store: Store, back: () -> Unit, save: () -> Unit) {
             Choice("MASQUE, HTTP/2", stringResource(R.string.protocol_h2_note), pick == Protocol.H2) { pick = Protocol.H2 }
             Choice("AmneziaWG", stringResource(R.string.protocol_awg_note), pick == Protocol.AWG) { pick = Protocol.AWG }
         }
+        val instead = store.fixed?.let { f -> ScanPlan.insteadForHttp2(f.host)?.let { Endpoint(it, f.port) } }
+        if (instead != null && pick == Protocol.H2) Text(stringResource(R.string.protocol_no_h2, store.fixed.toString(), instead.toString()), Modifier.padding(top = 16.dp), Ink, style = Body.copy(fontSize = 16.sp))
     }
 }
 
@@ -84,6 +86,8 @@ fun AddressScreen(store: Store, back: () -> Unit, scanner: () -> Unit, save: () 
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
             colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.White, unfocusedContainerColor = Color.White, errorContainerColor = Color.White)
         )
+        val instead = value?.let { ScanPlan.insteadForHttp2(it.host) }
+        if (own && instead != null && store.protocol == Protocol.H2) Text(stringResource(R.string.address_no_h2, Endpoint(instead, value.port).toString()), Modifier.padding(bottom = 12.dp), Ink, style = Body.copy(fontSize = 16.sp))
         BigButton(stringResource(R.string.address_find), outlined = true, onClick = scanner)
     }
 }

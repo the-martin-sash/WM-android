@@ -27,6 +27,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import app.wm.android.AppsMode
+import app.wm.android.AppsRule
+import app.wm.android.Torrents
 import app.wm.android.R
 import app.wm.android.Store
 import kotlinx.coroutines.Dispatchers
@@ -46,10 +48,10 @@ private fun load(c: Context, chosen: Set<String>): List<AppItem> {
 
 /** What the main screen says about the choice of apps. */
 @Composable
-fun appsSummary(mode: AppsMode, count: Int) = when (mode) {
+fun appsSummary(r: AppsRule) = if (r.torrents > 0 && r.torrents == r.apps.size) stringResource(R.string.torrents_short) else when (r.mode) {
     AppsMode.ALL -> stringResource(R.string.apps_all_short)
-    AppsMode.EXCEPT -> stringResource(R.string.apps_except_short, count)
-    AppsMode.ONLY -> stringResource(R.string.apps_only_short, count)
+    AppsMode.EXCEPT -> stringResource(R.string.apps_except_short, r.apps.size)
+    AppsMode.ONLY -> stringResource(R.string.apps_only_short, r.apps.size)
 }
 
 /** Every choice is kept at once; [back] applies them to a running tunnel. */
@@ -60,7 +62,12 @@ fun AppsScreen(store: Store, back: () -> Unit) {
     var chosen by remember { mutableStateOf(store.apps) }
     var find by remember { mutableStateOf("") }
     val all by produceState<List<AppItem>?>(null) { value = withContext(Dispatchers.IO) { load(c, chosen) } }
-    val shown = all.orEmpty().filter { it.name.contains(find.trim(), true) || it.id.contains(find.trim(), true) }
+    var direct by remember { mutableStateOf(store.torrentsDirect) }
+    var kept by remember { mutableStateOf(store.torrentsKept) }
+    val torrents by produceState<List<Pair<String, String>>?>(null) { value = withContext(Dispatchers.IO) { Torrents.find(c) } }
+    // with the switch on they have their own list
+    val apart = if (direct && mode == AppsMode.EXCEPT) torrents.orEmpty().map { it.first }.toSet() else emptySet()
+    val shown = all.orEmpty().filter { it.id !in apart }.filter { it.name.contains(find.trim(), true) || it.id.contains(find.trim(), true) }
 
     Column(Modifier.fillMaxSize().background(Paper).systemBarsPadding().imePadding().padding(horizontal = 28.dp)) {
         IconButton(back, Modifier.padding(top = 8.dp).offset(x = (-12).dp).size(48.dp)) {
@@ -77,6 +84,25 @@ fun AppsScreen(store: Store, back: () -> Unit) {
                     Text(stringResource(when (m) { AppsMode.ALL -> R.string.apps_all; AppsMode.EXCEPT -> R.string.apps_except; AppsMode.ONLY -> R.string.apps_only }), color = Ink, style = Body)
                 }
             }
+            if (mode != AppsMode.ONLY) {
+                item {
+                    HorizontalDivider(Modifier.padding(top = 8.dp), color = Hairline)
+                    Toggle(
+                        stringResource(R.string.torrents), when {
+                            torrents == null -> stringResource(R.string.apps_loading)
+                            torrents!!.isEmpty() -> stringResource(R.string.torrents_none)
+                            direct -> stringResource(R.string.torrents_on)
+                            else -> stringResource(R.string.torrents_off)
+                        }, direct
+                    ) { direct = it; store.torrentsDirect = it }
+                }
+                if (direct) items(torrents.orEmpty(), key = { "torrent " + it.first }) { (id, name) ->
+                    AppRow(id, name, id !in kept) {
+                        kept = if (it) kept - id else kept + id
+                        store.torrentsKept = kept
+                    }
+                }
+            }
             if (mode != AppsMode.ALL) {
                 item {
                     OutlinedTextField(
@@ -88,30 +114,35 @@ fun AppsScreen(store: Store, back: () -> Unit) {
                 if (all == null) item { Text(stringResource(R.string.apps_loading), Modifier.padding(vertical = 16.dp), Quiet, style = Body) }
                 else if (shown.isEmpty()) item { Text(stringResource(R.string.apps_none), Modifier.padding(vertical = 16.dp), Quiet, style = Body) }
                 items(shown, key = { it.id }) { a ->
-                    val on = a.id in chosen
-                    Row(
-                        Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) {
-                            chosen = if (it) chosen + a.id else chosen - a.id
-                            store.apps = chosen
-                        }.heightIn(min = 60.dp),
-                        Arrangement.spacedBy(14.dp), Alignment.CenterVertically
-                    ) {
-                        val icon by produceState<ImageBitmap?>(null, a.id) {
-                            value = withContext(Dispatchers.IO) { try { c.packageManager.getApplicationIcon(a.id).toBitmap(114, 114).asImageBitmap() } catch (_: Exception) { null } }
-                        }
-                        Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(if (icon == null) Hairline else Color.Transparent)) {
-                            icon?.let { Image(it, null, Modifier.fillMaxSize()) }
-                        }
-                        Text(a.name, Modifier.weight(1f), Ink, style = Body)
-                        Checkbox(on, null, colors = CheckboxDefaults.colors(checkedColor = Green, uncheckedColor = Quiet))
+                    AppRow(a.id, a.name, a.id in chosen) {
+                        chosen = if (it) chosen + a.id else chosen - a.id
+                        store.apps = chosen
                     }
-                    HorizontalDivider(color = Hairline)
                 }
             }
         }
         Text(
-            stringResource(if (mode != AppsMode.ALL && chosen.isEmpty()) R.string.apps_empty else R.string.apps_apply),
+            stringResource(if (mode != AppsMode.ALL && chosen.isEmpty() && (mode == AppsMode.ONLY || !direct || torrents.orEmpty().all { it.first in kept })) R.string.apps_empty else R.string.apps_apply),
             Modifier.padding(top = 10.dp, bottom = 20.dp), Quiet, style = Small
         )
     }
+}
+
+@Composable
+private fun AppRow(id: String, name: String, on: Boolean, change: (Boolean) -> Unit) {
+    val c = LocalContext.current
+    Row(
+        Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox, onValueChange = change).heightIn(min = 60.dp),
+        Arrangement.spacedBy(14.dp), Alignment.CenterVertically
+    ) {
+        val icon by produceState<ImageBitmap?>(null, id) {
+            value = withContext(Dispatchers.IO) { try { c.packageManager.getApplicationIcon(id).toBitmap(114, 114).asImageBitmap() } catch (_: Exception) { null } }
+        }
+        Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(if (icon == null) Hairline else Color.Transparent)) {
+            icon?.let { Image(it, null, Modifier.fillMaxSize()) }
+        }
+        Text(name, Modifier.weight(1f), Ink, style = Body)
+        Checkbox(on, null, colors = CheckboxDefaults.colors(checkedColor = Green, uncheckedColor = Quiet))
+    }
+    HorizontalDivider(color = Hairline)
 }

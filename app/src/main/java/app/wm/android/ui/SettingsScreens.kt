@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-enum class Screen { MAIN, SETTINGS, SNI, KEYS, LOG, ABOUT, APPS, PROTOCOL, ADDRESS, SCANNER, LICENSE }
+enum class Screen { MAIN, SETTINGS, SNI, KEYS, LOG, ABOUT, APPS, PROTOCOL, ADDRESS, SCANNER, LICENSE, UPDATE }
 
 @Composable
 internal fun Page(title: String, back: () -> Unit, bottom: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
@@ -76,7 +76,7 @@ private fun Item(title: String, note: String? = null, value: String? = null, onC
 }
 
 @Composable
-private fun Toggle(title: String, note: String?, on: Boolean, change: (Boolean) -> Unit) {
+internal fun Toggle(title: String, note: String?, on: Boolean, change: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = change).heightIn(min = 64.dp).padding(vertical = 8.dp),
         Arrangement.spacedBy(16.dp), Alignment.CenterVertically
@@ -93,23 +93,22 @@ private fun Toggle(title: String, note: String?, on: Boolean, change: (Boolean) 
 }
 
 @Composable
-private fun UpdateNow(store: Store) {
+private fun UpdateNow(store: Store, found: Update?, open: () -> Unit) {
+    val c = LocalContext.current
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf<Int?>(null) }
-    val found = store.update
+    if (found != null) return Item(stringResource(R.string.update_there), found.name, stringResource(R.string.open), open)
     Item(stringResource(R.string.update_check), text?.let { stringResource(it) }, if (text == null) stringResource(R.string.check) else null) {
         text = R.string.update_looking
         scope.launch {
             text = withContext(Dispatchers.IO) {
-                try { if (checkForUpdate(store) != null) R.string.update_there else R.string.update_none } catch (e: Exception) {
+                try { if (Updater.look(c, store) != null) null else R.string.update_none } catch (e: Exception) {
                     Wm.note("Look for a new version: ${e.message}")
                     R.string.update_failed
                 }
             }
         }
     }
-    val u = store.update
-    if (u != null && found == null) Text(u.url, color = Green, style = Small)
 }
 
 /** The WARP+ key: checked with Cloudflare at once, on the main account; the others get it after a connection. */
@@ -174,16 +173,12 @@ fun LicenseScreen(store: Store, back: () -> Unit, reconnect: () -> Unit, remove:
 }
 
 @Composable
-fun SettingsScreen(store: Store, account: Boolean, spare: Boolean, go: (Screen) -> Unit, scan: () -> Unit, newAccount: () -> Unit, import: () -> Unit) {
+fun SettingsScreen(store: Store, found: Update?, openUpdate: () -> Unit, account: Boolean, spare: Boolean, go: (Screen) -> Unit, scan: () -> Unit, newAccount: () -> Unit, import: () -> Unit) {
     val c = LocalContext.current
     var ask by rememberSaveable { mutableStateOf(false) }
     Page(stringResource(R.string.settings), { go(Screen.MAIN) }) {
         var autostart by remember { mutableStateOf(store.autostart) }
-        store.update?.let { u ->
-            Item(stringResource(R.string.update_there), u.name, stringResource(R.string.download)) {
-                try { c.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u.url))) } catch (_: Exception) {}
-            }
-        }
+        if (found != null) Item(stringResource(R.string.update_there), found.name, stringResource(R.string.open), openUpdate)
         Toggle(stringResource(R.string.set_autostart), null, autostart) { autostart = it; store.autostart = it }
         Head(R.string.set_connection)
         Item(stringResource(R.string.set_scan), stringResource(R.string.set_scan_note), stringResource(R.string.set_scan_do), scan)
@@ -212,7 +207,7 @@ fun SettingsScreen(store: Store, account: Boolean, spare: Boolean, go: (Screen) 
         Item(stringResource(R.string.set_log)) { go(Screen.LOG) }
         var updates by remember { mutableStateOf(store.checkUpdates) }
         Toggle(stringResource(R.string.set_updates), stringResource(R.string.set_updates_note), updates) { updates = it; store.checkUpdates = it }
-        UpdateNow(store)
+        UpdateNow(store, found, openUpdate)
         Item(stringResource(R.string.set_about)) { go(Screen.ABOUT) }
     }
     if (ask) AlertDialog(

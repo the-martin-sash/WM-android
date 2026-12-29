@@ -75,10 +75,22 @@ class Store(context: Context) {
     var updatesCheckedAt: Long
         get() = p.getLong("updates_at", 0)
         set(v) = p.edit { putLong("updates_at", v) }
-    /** GitHub's last list of releases, as far as it matters: name and page of a newer build. */
+    /** What GitHub last had to offer to this very build. */
     var update: Update?
-        get() = p.getString("update", null)?.split('\n')?.takeIf { it.size == 3 && it[0] == BuildConfig.VERSION_NAME + BuildConfig.TEST_BUILD }?.let { Update(it[1], it[2]) }
-        set(v) = p.edit { if (v == null) remove("update") else putString("update", BuildConfig.VERSION_NAME + BuildConfig.TEST_BUILD + "\n" + v.name + "\n" + v.url) }
+        get() = p.getString("offer", null)?.takeIf { it.startsWith(BUILD) }?.let { Update.parseOrNull(it.removePrefix(BUILD)) }
+        set(v) = p.edit { if (v == null) remove("offer") else putString("offer", BUILD + v.toText()) }
+    /** The version the user does not want to hear about any more. */
+    var skipped: String?
+        get() = p.getString("skipped", null)
+        set(v) = p.edit { putString("skipped", v) }
+    /** When the user agreed to an update and was sent for the permission to install; giving it may restart WM. 0 = not waiting. */
+    var agreedAt: Long
+        get() = p.getLong("agreed_at", 0)
+        set(v) = p.edit(commit = true) { putLong("agreed_at", v) }
+    /** The file is with Android: the next start of WM is the new version. */
+    var installing: Boolean
+        get() = p.getBoolean("installing", false)
+        set(v) = p.edit(commit = true) { putBoolean("installing", v) }
 
     var protocol: Protocol
         get() = Protocol.entries.getOrElse(p.getInt("protocol", 0)) { Protocol.AUTO }
@@ -134,8 +146,13 @@ class Store(context: Context) {
     var apps: Set<String>
         get() = p.getStringSet("apps", null)?.toSet() ?: emptySet()
         set(v) = p.edit { putStringSet("apps", v) }
-    /** With nothing chosen all apps use the tunnel, whatever the mode. */
-    val appsInUse: AppsMode get() = if (apps.isEmpty()) AppsMode.ALL else appsMode
+    /** Torrent clients go around the tunnel, except those in [torrentsKept]. */
+    var torrentsDirect: Boolean
+        get() = p.getBoolean("torrents_direct", true)
+        set(v) = p.edit { putBoolean("torrents_direct", v) }
+    var torrentsKept: Set<String>
+        get() = p.getStringSet("torrents_kept", null)?.toSet() ?: emptySet()
+        set(v) = p.edit { putStringSet("torrents_kept", v) }
 
     /** A question to the user that is asked only once; true the first time. */
     fun firstTime(what: String): Boolean = !p.getBoolean("asked_$what", false).also { if (!it) p.edit { putBoolean("asked_$what", true) } }
@@ -161,6 +178,7 @@ class Store(context: Context) {
 
     companion object {
         const val DAY = 24 * 3600_000L
+        private const val BUILD = BuildConfig.VERSION_NAME + "/" + BuildConfig.TEST_BUILD + "\n"
     }
 }
 

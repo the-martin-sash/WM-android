@@ -44,6 +44,13 @@ object ScanPlan {
     val HOSTS_V6 = listOf("2606:4700:103::1", "2606:4700:103::2")
     val HOSTS_H2_V6 = listOf("2606:4700:103::2")
     val PORTS = listOf(443, 8443)
+
+    /** The address to take instead when [host] is known not to take MASQUE over HTTP/2; null = nothing against it. */
+    fun insteadForHttp2(host: String): String? = when (host) {
+        in HOSTS -> if (host in HOSTS_H2) null else host.dropLast(1) + "2"
+        HOSTS_V6[0] -> HOSTS_H2_V6[0]
+        else -> null
+    }
     /** Checked only in a scan the user starts: these often fail on mobile networks. */
     val EXTRA_PORTS = listOf(4500, 500, 1701, 2408)
     val DEFAULT_SNI = listOf("ozon.ru", "wb.ru")

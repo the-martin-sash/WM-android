@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The built APK on an emulator against the real WARP: connect, traffic of
 # other apps, a killed core, a lost network, turning off.
-#   emulator-test.sh <apk> <folder for screenshots>
+#   emulator-test.sh <apk> <folder for screenshots> [<the same as an old test build, and an app that opens magnet links>]
 set -uo pipefail
-APK="$1"; OUT="$2"; P=app.wm.android; mkdir -p "$OUT"
+APK="$1"; OUT="$2"; OLD="${3:-}"; MAGNET="${4:-}"; P=app.wm.android; mkdir -p "$OUT"
 API="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
 bad=0; N=0
 say() { echo "[$(date +%T)] $*"; }
@@ -122,6 +122,19 @@ if [ "$API" -ge 30 ]; then
   ok "traffic goes through WARP after it" 'trace | grep -q "warp=on"'
   adb shell input tap $LOGO; sleep 3
 fi
+# --- torrent clients go around the tunnel by themselves
+if [ $ROOT = 1 ] && [ "$API" -ge 30 ] && [ -n "$MAGNET" ]; then
+  adb install -r "$MAGNET" >/dev/null
+  UID_M="$(adb shell dumpsys package app.wm.magnet | tr -d '\r' | grep -m1 -oE '(userId|appId)=[0-9]+' | cut -d= -f2)"
+  adb shell input tap $LOGO; ok "connects beside a torrent client" 'wait_for ON 40'; sleep 1; shot main-torrents
+  ok "the torrent client goes around the tunnel" 'trace_as $UID_M | tee /tmp/c | grep -q "warp=off"'; grep -E "^(HTTP|warp)|rror" /tmp/c
+  ok "the others go through it" 'trace | grep -q "warp=on"'
+  tap "$(t Приложения Apps)"; sleep 3; shot apps-torrents
+  tap "$(t 'Торренты напрямую' 'Torrents around the tunnel')"; sleep 1; adb shell input keyevent BACK; sleep 4
+  ok "with the switch off it goes through the tunnel" 'trace_as $UID_M | grep -q "warp=on"'
+  tap "$(t Приложения Apps)"; sleep 3; tap "$(t 'Торренты напрямую' 'Torrents around the tunnel')"; sleep 1; adb shell input keyevent BACK; sleep 2
+  adb uninstall app.wm.magnet >/dev/null; adb shell input tap $LOGO; sleep 3
+fi
 # --- apps, chosen while connected
 UID_C="$(adb shell dumpsys package com.android.chrome | tr -d '\r' | grep -m1 -oE 'userId=[0-9]+|appId=[0-9]+' | cut -d= -f2)"
 tap "$(t Приложения Apps)"; ROW="$xy"; sleep 2; shot apps-all; adb shell input keyevent BACK; sleep 1
@@ -233,6 +246,66 @@ if [ "$API" -ge 30 ]; then
   [ "$(state)" = ON ] || { adb shell appops get $P | head; adb shell dumpsys package $P | grep -E "stopped=|BOOT"; adb logcat -d | grep -E "app\.wm|WmService|BOOT_COMPLETED" | cut -c1-250 | tail -40; }
   for i in 1 2 3 4; do trace > /tmp/boot; grep -q "warp=on" /tmp/boot && break; say "request $i after the start: $(head -c 200 /tmp/boot)"; sleep 4; done
   ok "traffic goes through WARP then" 'grep -q "warp=on" /tmp/boot'; log | tail -4
+fi
+# --- WM updates itself from the newest test build on GitHub
+look() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml; }
+if [ -n "$OLD" ]; then
+  NEWEST="$(curl -fsS "https://api.github.com/repos/the-martin-sash/WM-android/releases?per_page=30" -H "Authorization: Bearer ${GH_TOKEN:-}" | python3 -c '
+import json,sys
+print(max(((int(r["tag_name"][5:]), r["name"]) for r in json.load(sys.stdin) if r["tag_name"].startswith("test-")), default=(0,""))[1])')"
+  MINE="$(adb shell dumpsys package $P | tr -d '\r' | sed -n 's/^ *versionName=//p' | head -1)"
+  say "newest on GitHub: $NEWEST; here $MINE"
+  adb install -r "$OLD" >/dev/null; sleep 5
+  adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 3
+  [ "$(state)" = ON ] || adb shell input tap $LOGO
+  ok "the old build connects" 'wait_for ON 90'
+  tap "$(t Настройки Settings)"; sleep 2; down; down; down
+  tap "$(t 'Проверить новую версию' 'Check for a new version')"; sleep 12
+  adb shell input keyevent BACK; sleep 2; shot update-main
+  NAME="$(look | grep -oE 'text="(Вышла версия [^"]*|Version [^"]* is out)"' | head -1 | cut -d'"' -f2)"
+  ok "the main screen tells about it: $NAME" '[ -n "$NAME" ]'
+  tap "$NAME"; sleep 2; shot update-offer
+  was="$(adb shell dumpsys package $P | tr -d '\r' | grep -m1 lastUpdateTime)"
+  [ "$API" -ge 26 ] || adb shell settings put secure install_non_market_apps 1
+  tap "$(t Обновить Update)"; sleep 2
+  if [ "$API" -ge 26 ]; then
+    shot update-allow
+    ok "asks for the permission first" 'look | grep -qE "Нужно разрешение Android|Android needs your permission"'
+    tap "$(t 'Открыть настройки Android' 'Open Android settings')"; sleep 3; shot update-android
+    adb shell appops set $P REQUEST_INSTALL_PACKAGES allow; sleep 1; adb shell input keyevent BACK; sleep 1
+  fi
+  shot update-loading; asked=0; end=
+  for i in $(seq 1 60); do
+    [ "$(adb shell dumpsys package $P | tr -d '\r' | grep -m1 lastUpdateTime)" != "$was" ] && { end=installed; break; }
+    look > /tmp/s.xml
+    grep -qE "не прошёл проверку|did not pass the check" /tmp/s.xml && { end=refused; break; }
+    grep -qE "Не удалось скачать|download failed|не установил|did not install" /tmp/s.xml && { end=failed; break; }
+    if grep -qE 'package="com[^"]*packageinstaller"' /tmp/s.xml; then
+      [ $asked = 0 ] && { asked=1; say "Android asks"; shot update-ask; }
+      b="$(python3 -I - <<'PY'
+import re
+t=open('/tmp/s.xml',encoding='utf8').read()
+for n in re.findall(r'<node[^>]*>',t):
+    if re.search(r'text="(update|install|next|обновить|установить)"',n,re.I) and 'clickable="true"' in n:
+        a=list(map(int,re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',n).groups())); print((a[0]+a[2])//2,(a[1]+a[3])//2); break
+PY
+)"
+      [ -n "$b" ] && adb shell input tap $b
+    fi
+    sleep 1
+  done
+  say "the end: $end, Android asked: $asked"; sleep 2; shot update-end
+  case "$NEWEST" in
+    "WM $MINE "*)
+      ok "WM has replaced itself" '[ "$end" = installed ]'
+      ok "it connects by itself after that" 'wait_for ON 90'
+      ok "traffic goes through WARP after the update" 'trace | grep -q "warp=on"'
+      sleep 2; adb shell cmd statusbar expand-notifications 2>/dev/null; sleep 2; shot update-done; adb shell cmd statusbar collapse 2>/dev/null
+      log | tail -5;;
+    *) ok "a build with an older version is refused" '[ "$end" = refused ]'; log | grep "Update:";;
+  esac
+  adb logcat -d > "$OUT/logcat2.txt"
+  ok "no crash in the update" '! grep -A15 "FATAL EXCEPTION" "$OUT/logcat2.txt" | grep "$P"'
 fi
 echo "----- WM log"; cat "$OUT/log2.txt"
 # small copies in the job log

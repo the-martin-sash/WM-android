@@ -9,6 +9,10 @@ import android.net.VpnService
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val store = Store(c)
+        if (i.action == Intent.ACTION_MY_PACKAGE_REPLACED && store.installing) {
+            store.installing = false
+            Updater.done(c)
+        }
         val go = when (i.action) {
             Intent.ACTION_BOOT_COMPLETED -> store.autostart
             Intent.ACTION_MY_PACKAGE_REPLACED -> store.wanted

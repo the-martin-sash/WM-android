@@ -153,11 +153,25 @@ class EngineTest {
         assertEquals("0.10.0", Updates.pick(both, "0.10.0", 11)?.name)
         assertNull(Updates.pick(both, "0.10.0", 0))
         assertEquals("test-12", Updates.pick(both, "0.11.0", 11)?.name)
-        fun feed(vararg t: String) = "<feed>" + t.joinToString("") { """<link href="https://github.com/the-martin-sash/WM-android/releases/tag/$it"/>""" }
+        fun feed(vararg t: String) = "<feed>" + t.joinToString("") { """<entry><link href="https://github.com/the-martin-sash/WM-android/releases/tag/$it"/>""" }
         assertEquals("test-22", Updates.pickFromFeed(feed("test-9", "test-22"), "0.5.1", 21)?.name)
         assertEquals("0.6.0", Updates.pickFromFeed(feed("test-22", "v0.6.0"), "0.5.1", 0)?.name)
         assertNull(Updates.pickFromFeed(feed("test-22"), "0.5.1", 0))
         assertNull(Updates.pick("{}", "0.1.0", 1))
+        // a release whose files are not there yet is not offered
+        val rel = { tag: String, files: String -> """{"tag_name":"$tag","body":"text\n\n- **One** `x`\n* [Two](http://a)\n","assets":[$files]}""" }
+        assertNull(Updates.pick("[" + rel("v0.7.0", "") + "]", "0.6.0", 0))
+        val ready = Updates.pick("[" + rel("v0.7.0", """{"name":"SHA256SUMS.txt","state":"uploaded","size":9}""") + "]", "0.6.0", 0)
+        assertEquals(listOf("One x", "Two"), ready?.notes)
+        assertEquals(ready, Update.parseOrNull(ready!!.toText()))
+        assertEquals(listOf("A & b"), Updates.pickFromFeed("<feed><entry><link href=\"https://github.com/the-martin-sash/WM-android/releases/tag/v0.7.0\"/><content type=\"html\">&lt;p&gt;x&lt;/p&gt;&lt;ul&gt;\n&lt;li&gt;A &amp;amp; b&lt;/li&gt;&lt;/ul&gt;</content></entry></feed>", "0.6.0", 0)?.notes)
+        val sums = listOf("arm64-v8a", "universal").joinToString("") { "a".repeat(64) + "  WM-v0.7.0-$it.apk\n" }
+        assertEquals("WM-v0.7.0-arm64-v8a.apk", Updates.fileFor(sums, listOf("arm64-v8a", "armeabi-v7a"))?.first)
+        assertEquals("WM-v0.7.0-universal.apk", Updates.fileFor(sums, listOf("x86_64"))?.first)
+        assertNull(Updates.fileFor("not a list", listOf("arm64-v8a")))
+        assertEquals("162.159.199.2", ScanPlan.insteadForHttp2("162.159.199.1"))
+        assertNull(ScanPlan.insteadForHttp2("162.159.198.2"))
+        assertEquals(listOf("162.159.198.2", "162.159.199.2"), Ladder.steps(emptyList(), null).filter { it.way.http2 }.map { it.way.host })
         assertTrue(Updates.isLicense("abcd1234-ABCD1234-00000000") && !Updates.isLicense("abcd1234-ABCD1234"))
     }
 

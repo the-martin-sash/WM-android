@@ -24,11 +24,17 @@ import app.wm.android.ui.*
 import app.wm.core.Account
 import app.wm.core.Endpoint
 import app.wm.core.Protocol
+import app.wm.core.Update
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: Store
     private var scanNext = false
     private var hasAccount by mutableStateOf(false)
+    private var updateAsked by mutableStateOf(false)
+    /** The user wants the update, Android's permission to install apps is still missing. */
+    private var allow by mutableStateOf(false)
+    /** Counts returns to WM: apps may have been installed meanwhile. */
+    private var resumed by mutableIntStateOf(0)
     private val notify = registerForActivityResult(RequestPermission()) {}
 
     private val permission = registerForActivityResult(StartActivityForResult()) {
@@ -41,10 +47,28 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         store = Store(this)
+        if (savedInstanceState == null) updateAsked = intent.getBooleanExtra(UPDATE, false)
+        // Android restarts an app when it is given the permission: the user's yes still counts
+        if (System.currentTimeMillis() - store.agreedAt in 0..10 * 60_000L && Updater.step.value == UpdateStep.Offer) {
+            updateAsked = true
+            allow = true
+        }
         setContent {
             val state by Wm.state.collectAsState()
             var screen by rememberSaveable { mutableStateOf(Screen.MAIN) }
             var pause by remember { mutableStateOf(store.pause) }
+            val found by Updater.found.collectAsState()
+            val step by Updater.step.collectAsState()
+            var skipped by remember { mutableStateOf(store.skipped) }
+            var updateFrom by rememberSaveable { mutableStateOf(Screen.MAIN) }
+            fun openUpdate(from: Screen) {
+                updateFrom = from
+                screen = Screen.UPDATE
+                Updater.hideNote(this)
+            }
+            LaunchedEffect(updateAsked) { if (updateAsked) { updateAsked = false; if (Updater.found.value != null) openUpdate(Screen.MAIN) } }
+            // nothing to offer any more: it has been installed, or taken back
+            LaunchedEffect(found, screen) { if (screen == Screen.UPDATE && found == null) screen = Screen.SETTINGS }
             LaunchedEffect(state.stage) {
                 hasAccount = store.account != null
                 if (state.stage == Stage.ON) askOnce()
@@ -60,17 +84,34 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = !dark
                 }
             }
-            BackHandler(screen != Screen.MAIN) { if (screen == Screen.APPS) leaveApps() else screen = when (screen) { Screen.SETTINGS -> Screen.MAIN; else -> Screen.SETTINGS } }
+            fun leaveUpdate() {
+                if (allow) { allow = false; store.agreedAt = 0 } else screen = updateFrom
+                Updater.reset()
+            }
+            BackHandler(screen != Screen.MAIN) {
+                when (screen) {
+                    Screen.APPS -> leaveApps()
+                    Screen.UPDATE -> leaveUpdate()
+                    else -> screen = if (screen == Screen.SETTINGS) Screen.MAIN else Screen.SETTINGS
+                }
+            }
             WmTheme {
                 when (screen) {
                     Screen.MAIN -> MainScreen(
-                        state, !hasAccount, appsSummary(store.appsInUse, store.apps.size), pause, store.update != null, ::press, { screen = Screen.SETTINGS }, ::pickFile,
+                        state, !hasAccount, appsSummary(remember(screen, resumed) { AppsRule.of(this, store) }), pause, found?.name?.takeIf { it != skipped }, { openUpdate(Screen.MAIN) }, ::press, { screen = Screen.SETTINGS }, ::pickFile,
                         onApps = { screen = Screen.APPS }, onPause = { pause = it; store.pause = it },
                         onAuto = { store.backToAuto(); connect() }
                     )
                     Screen.APPS -> AppsScreen(store, ::leaveApps)
+                    Screen.UPDATE -> found?.let { u ->
+                        UpdateScreen(u, step, allow, state.stage != Stage.OFF, ::leaveUpdate, { update(u) }) {
+                            store.skipped = u.name
+                            skipped = u.name
+                            screen = Screen.MAIN
+                        }
+                    }
                     Screen.SETTINGS -> SettingsScreen(
-                        store, hasAccount, store.spare != null, { screen = it },
+                        store, found, { openUpdate(Screen.SETTINGS) }, hasAccount, store.spare != null, { screen = it },
                         scan = { store.backToAuto(); screen = Screen.MAIN; connect(scan = true) },
                         newAccount = { store.account = null; store.spareTriedAt = 0; hasAccount = false; screen = Screen.MAIN; connect() },
                         import = ::pickFile
@@ -101,8 +142,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(UPDATE, false)) updateAsked = true
+    }
+
+    /** After the user's yes: Android's permission first, if there is none, then the download. */
+    private fun update(u: Update) {
+        allow = !Updater.mayInstall(this)
+        store.agreedAt = if (allow) System.currentTimeMillis() else 0
+        if (!allow) Updater.start(this, u)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (Updater.screen === this) Updater.screen = null
+    }
+
     override fun onResume() {
         super.onResume()
+        resumed++
+        Updater.onResume(this)
+        if (allow && Updater.mayInstall(this)) Updater.found.value?.let { update(it) }
+        // a torrent client may be new here
+        Wm.send(this, WmService.APPS)
         // the user is looking: don't wait for the next attempt or the next look at the quicker ways
         if (Wm.state.value.let { it.stage == Stage.FAIL || it.stage == Stage.AGAIN || it.awg }) Wm.send(this, WmService.KICK)
     }
@@ -145,5 +208,10 @@ class MainActivity : ComponentActivity() {
             if (Wm.state.value.stage != Stage.OFF) connect()
         }
         Toast.makeText(this, if (account != null) R.string.import_ok else R.string.import_bad, Toast.LENGTH_LONG).show()
+    }
+
+    companion object {
+        /** Extra: open the update screen. */
+        const val UPDATE = "update"
     }
 }

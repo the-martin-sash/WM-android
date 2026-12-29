@@ -92,8 +92,32 @@ object Http {
         h.append("Connection: close\r\n\r\n")
         out.write(h.toString().toByteArray(Charsets.ISO_8859_1) + (payload ?: ByteArray(0)))
         out.flush()
-        val (code, stream) = readHead(inp)
-        Response(code, readAll(stream, maxBytes))
+        val a = readHead(inp)
+        Response(a.code, readAll(a.stream, maxBytes))
+    }
+
+    /** An answer being read. [total]: size of the whole file, -1 = not said. */
+    class Answer(val code: Int, val stream: InputStream, val total: Long, val location: String?)
+
+    /** A file of a GitHub release, from byte [from] on; GitHub sends on to its storage, and nowhere else is followed. */
+    fun <T> fetch(url: String, dialer: Dialer, from: Long = 0, timeoutMs: Int = 15_000, block: (Answer) -> T): T {
+        var next = java.net.URI(url)
+        repeat(5) {
+            val host = next.host.orEmpty().lowercase()
+            if (next.scheme != "https" || next.port !in listOf(-1, 443) || host != "github.com" && !host.endsWith(".githubusercontent.com")) throw IOException("sent to a strange address")
+            var done: Pair<T, Unit>? = null
+            open(host, dialer, timeoutMs) { out, inp ->
+                val path = next.rawPath + (next.rawQuery?.let { "?$it" } ?: "")
+                val range = if (from > 0) "Range: bytes=$from-\r\n" else ""
+                out.write("GET $path HTTP/1.1\r\nHost: $host\r\nUser-Agent: Mozilla/5.0\r\n${range}Connection: close\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
+                out.flush()
+                val a = readHead(inp)
+                if (a.code in listOf(301, 302, 303, 307, 308)) next = next.resolve(a.location ?: throw IOException("HTTP ${a.code} without an address"))
+                else done = block(a) to Unit
+            }
+            done?.let { return it.first }
+        }
+        throw IOException("too many redirects")
     }
 
     /** Download up to [maxMs]; bytes per second, 0 when it failed. */
@@ -101,8 +125,9 @@ object Http {
         open(host, dialer, 5_000) { out, inp ->
             out.write("GET $path HTTP/1.1\r\nHost: $host\r\nUser-Agent: Mozilla/5.0\r\nConnection: close\r\n\r\n".toByteArray())
             out.flush()
-            val (code, stream) = readHead(inp)
-            if (code != 200) return@open 0L
+            val a = readHead(inp)
+            if (a.code != 200) return@open 0L
+            val stream = a.stream
             val start = System.nanoTime()
             val buf = ByteArray(32 * 1024)
             var total = 0L
@@ -147,10 +172,12 @@ object Http {
         return names.any { it == host || (it.startsWith("*.") && host.substringAfter('.') == it.drop(2)) }
     }
 
-    private fun readHead(inp: InputStream): Pair<Int, InputStream> {
+    private fun readHead(inp: InputStream): Answer {
         val status = readLine(inp)
         val code = status.split(' ').getOrNull(1)?.toIntOrNull() ?: throw IOException("bad answer: ${status.take(40)}")
         var length = -1L
+        var total = -1L
+        var location: String? = null
         var chunked = false
         while (true) {
             val l = readLine(inp)
@@ -158,15 +185,18 @@ object Http {
             val v = l.substringAfter(':').trim()
             when (l.substringBefore(':').lowercase()) {
                 "content-length" -> length = v.toLongOrNull() ?: -1
+                "content-range" -> total = v.substringAfter('/', "").toLongOrNull() ?: -1
+                "location" -> location = v
                 "transfer-encoding" -> chunked = v.contains("chunked", true)
             }
         }
-        return code to when {
+        val stream = when {
             code == 204 || code == 304 -> Limited(inp, 0)
             chunked -> Chunked(inp)
             length >= 0 -> Limited(inp, length)
             else -> inp
         }
+        return Answer(code, stream, if (code == 206) total else length, location)
     }
 
     private fun readAll(inp: InputStream, max: Int): ByteArray {
