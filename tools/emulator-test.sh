@@ -51,6 +51,11 @@ t() { [ $RU = 1 ] && echo "$1" || echo "$2"; }
 adb shell am start -W -n $P/.MainActivity; sleep 4
 adb shell dumpsys window | grep -q "Application Not Responding" && { adb shell input keyevent BACK; sleep 2; }
 shot first
+# a fresh emulator is slow at first, and a dump of its screen may fail
+for i in 1 2 3 4 5 6; do
+  adb shell uiautomator dump /sdcard/u.xml 2>&1 | tail -1; adb shell cat /sdcard/u.xml | grep -q "$(t Подключиться Connect)" && break
+  say "not yet: $(adb shell dumpsys window | grep -m1 mCurrentFocus)"; sleep 5
+done
 tap "$(t Подключиться Connect)"; LOGO="$xy"
 [ -n "$LOGO" ] || { say "the emulator does not show WM"; exit 1; }
 sleep 2; shot account
@@ -170,6 +175,7 @@ if [ $ROOT = 1 ] && [ "$API" -ge 30 ]; then
   ok "traffic goes through WARP over AmneziaWG" 'trace | grep -q "warp=on"'
   log | grep -vE "Scan: "; adb shell input tap $LOGO; sleep 3; adb shell input tap $LOGO
   ok "the next time AmneziaWG is the first" 'wait_for ON 30'
+  [ "$(state)" = ON ] || { log | grep -v "Scan: " | tail -12; wait_for ON 240; }
   block -D
   adb shell input keyevent HOME; sleep 2; adb shell am start -n $P/.MainActivity >/dev/null
   for i in $(seq 1 40); do log | grep "Connected:" | tail -1 | grep -q "HTTP/" && break; sleep 1; done
