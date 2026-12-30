@@ -83,9 +83,6 @@ object Awg {
         "log_level" to "error", "handshake_timeout_ms" to handshakeMs
     ))
 
-    /** Addresses for WARP inside WARP: one of every network, the usual port first. */
-    fun inside(): List<Way> = PREFIXES.shuffled().zip(PORTS + PORTS).map { (p, port) -> Way(false, "$p.1", port, "", awg = true) }
-
     /** A WireGuard key pair, private and public, made by the helper. */
     fun newKeys(env: Env): Pair<String, String> {
         val p = ProcessBuilder(File(env.binDir, Core.AWG).absolutePath, "genkey").redirectErrorStream(true).start()

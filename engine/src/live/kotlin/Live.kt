@@ -131,14 +131,11 @@ fun main(args: Array<String>) {
             } finally { x.stop() }
         } finally { t.stop() }
     }
-    for (link in listOf("our tunnel")) out("WARP inside WARP") { t ->
-        val inner = reg.registerAwgVia(Registrar.Road(link, WarpApi.HOST_NEW, Dialers.socks(t.socks)))
-        var r: Pair<Tunnel, Long>? = null
-        for (w in Awg.inside()) {
-            val one = try { Tunnel.openAwg(env, inner, w, 6_000, cancel, link = t.socks) } catch (e: Exception) { println("        ${w.endpoint}: ${e.message}"); null }
-            if (one != null) { println("        ${w.endpoint}: ${one.second} ms, ${one.first.country()}"); if (r == null) r = one else one.first.stop() }
-        }
-        r ?: error("nothing answers inside")
+    var inner: AwgAccount? = null
+    for (g in Nat64.GATEWAYS) out("WARP inside WARP: ${g.country}, ${g.prefix}") { t ->
+        val a = inner ?: reg.registerAwgVia(Registrar.Road("our tunnel", WarpApi.HOST_NEW, Dialers.socks(t.socks))).also { inner = it }
+        println("        answers: ${Nat64.alive(t, listOf(g)).size == 1}")
+        Tunnel.openAwg(env, a, Nat64.way(g), 8_000, cancel, link = t.socks)
     }
     for (region in listOf("EU", "AM", "AS")) out("Opera inside WARP: $region") { Tunnel.openOpera(env, region, it, cancel) }
     step("HTTP/2 on other addresses") {
