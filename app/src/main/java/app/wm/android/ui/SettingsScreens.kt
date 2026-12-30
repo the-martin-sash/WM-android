@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-enum class Screen { MAIN, SETTINGS, SNI, KEYS, LOG, ABOUT, APPS, PROTOCOL, ADDRESS, SCANNER, LICENSE, UPDATE }
+enum class Screen { MAIN, SETTINGS, SNI, KEYS, LOG, ABOUT, APPS, PROTOCOL, ADDRESS, SCANNER, LICENSE, UPDATE, EXIT }
 
 @Composable
 internal fun Page(title: String, back: () -> Unit, bottom: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {

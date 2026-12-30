@@ -58,6 +58,7 @@ class WmService : VpnService() {
     /** adb shell dumpsys activity service app.wm.android: used by the emulator test. */
     override fun dump(fd: java.io.FileDescriptor?, w: java.io.PrintWriter, args: Array<out String>?) {
         w.println("stage=" + Wm.state.value.stage)
+        w.println("exit=" + Store(this).exit + " country=" + Wm.state.value.country)
         Wm.log.value.forEach { w.println(it) }
     }
 
@@ -92,6 +93,7 @@ class WmService : VpnService() {
             Stage.FAIL -> R.string.fail
             Stage.NONET -> R.string.nonet
             Stage.WIFI -> R.string.wifi
+            Stage.NOEXIT -> R.string.noexit
             else -> R.string.trying
         }
         val text = when {
@@ -127,7 +129,14 @@ class WmService : VpnService() {
         @Volatile private var base: NetInfo? = null
         @Volatile private var kicked = false
 
+        /** The server the apps' traffic goes to; its login stays while the tunnel is renewed. */
         private var socks = Net.newSocks()
+        /** The way out of this round. With anything but Cloudflare the tunnel has a server of its own, and the exit runs inside it. */
+        private var kind = Exit.CLOUDFLARE
+        private var linkSocks = Net.newSocks()
+        private val entry get() = if (kind == Exit.CLOUDFLARE) socks else linkSocks
+        /** The way out Android's interface was opened for. */
+        private var tunKind = Exit.CLOUDFLARE
         /** Android's VPN interface; it and hev are touched only under [tunLock]. */
         @Volatile private var tun: ParcelFileDescriptor? = null
         private val tunLock = Any()
@@ -222,6 +231,7 @@ class WmService : VpnService() {
                         try {
                             val net = network()
                             base = net
+                            kind = store.exit
                             val t = connect(net)
                             if (t == null) {
                                 if (!failed) { failed = true; fails = 1 }
@@ -324,7 +334,7 @@ class WmService : VpnService() {
             (asked || lastScan == 0L || lastNet != net.key || SystemClock.elapsedRealtime() - lastScan > 10 * 60_000)
 
         private fun open(way: Way, start: () -> Pair<Tunnel, Long>): Tunnel? = try {
-            if (!portFree()) newSocks()
+            if (!free(entry)) { if (kind == Exit.CLOUDFLARE) newSocks() else linkSocks = Net.newSocks() }
             val (t, ms) = start()
             Wm.note("Connected: ${way.label}, $ms ms")
             t
@@ -364,7 +374,7 @@ class WmService : VpnService() {
             fun climb(steps: List<Ladder.Step>, account: Account = main): Tunnel? {
                 for ((i, s) in steps.withIndex()) {
                     showBusy(UiState(Stage.TRY, attempt = i + 1))
-                    open(s.way) { Tunnel.open(env, account, s.way, pq, s.timeoutMs, round, socks) }?.let {
+                    open(s.way) { Tunnel.open(env, account, s.way, pq, s.timeoutMs, round, entry) }?.let {
                         store.remember(net.key, listOf(s.way) + ways.filter { w -> w != s.way })
                         return it
                     }
@@ -409,7 +419,7 @@ class WmService : VpnService() {
             val account = awgAccount() ?: return null
             Wm.note("Trying AmneziaWG")
             showBusy(UiState(Stage.TRY, awg = true))
-            fun go(w: Way) = open(w) { Tunnel.openAwg(env, account, w, 10_000, round, socks) }?.also { t ->
+            fun go(w: Way) = open(w) { Tunnel.openAwg(env, account, w, 10_000, round, entry) }?.also { t ->
                 store.remember(net.key, listOf(t.way) + remembered.filter { it != t.way })
             }
             remembered.filter { it.awg }.take(1).forEach { w -> go(w)?.let { return it } }
@@ -419,22 +429,81 @@ class WmService : VpnService() {
             return null
         }
 
-        private fun portFree() = try { java.net.ServerSocket(socks.port, 1, java.net.InetAddress.getByName("127.0.0.1")).close(); true } catch (_: Exception) { false }
+        private fun free(s: LocalSocks) = try { java.net.ServerSocket(s.port, 1, java.net.InetAddress.getByName("127.0.0.1")).close(); true } catch (_: Exception) { false }
 
         private fun newSocks() {
             socks = Net.newSocks()
-            synchronized(tunLock) { tun?.let { Hev.start(it, socks, MTU) } }
+            synchronized(tunLock) { tun?.let { hev(it) } }
         }
 
-        /** Raises Android's VPN if it isn't up yet and watches the tunnel; returns why it has to be renewed. */
+        private fun hev(tun: ParcelFileDescriptor) = Hev.start(tun, socks, MTU, names = tunKind.opera != null)
+
+        /** Keeps the tunnel, and the exit inside it if one is chosen; returns why the tunnel has to be renewed. */
         private fun hold(t: Tunnel): String {
             tunnel = t
+            if (kind == Exit.CLOUDFLARE) return watch(t, t)
+            while (true) {
+                val x = exit(t) ?: return "no answer through the tunnel (${t.lastError})"
+                val why = try { watch(t, x) } finally {
+                    lost()
+                    x.stop()
+                }
+                if (!t.core.alive || t.check(7_000) == null) return why
+                Wm.note("Exit lost: $why")
+                showBusy(UiState(Stage.AGAIN))
+            }
+        }
+
+        /** Opens the chosen exit, for as long as it takes; null = the tunnel under it is gone. */
+        private fun exit(t: Tunnel): Tunnel? {
+            var fails = 0
+            val since = SystemClock.elapsedRealtime()
+            showBusy(UiState(Stage.TRY, exiting = true))
+            while (true) {
+                try {
+                    if (!free(socks)) newSocks()
+                    return openExit(t).also { Wm.note("Exit: open, $kind") }
+                } catch (e: Cancelled) {
+                    throw e
+                } catch (e: Exception) {
+                    Wm.note("Exit $kind: ${e.message}")
+                }
+                if (!t.core.alive || t.check(7_000) == null) return null
+                show(UiState(Stage.NOEXIT))
+                pause(Ladder.delayMs(fails++, SystemClock.elapsedRealtime() - since))
+            }
+        }
+
+        private fun openExit(t: Tunnel): Tunnel {
+            kind.opera?.let { return Tunnel.openOpera(env, it, t, round, socks).first }
+            val account = store.inner ?: Registrar(env, round).let { reg ->
+                fun road(host: String) = Registrar.Road("our tunnel, $host", host, Dialers.socks(t.socks))
+                try { reg.registerAwgVia(road(WarpApi.HOST_NEW)) } catch (e: Cancelled) { throw e } catch (_: Exception) { round.check(); reg.registerAwgVia(road(WarpApi.HOST_OLD)) }
+            }.also { store.inner = it; Wm.note("Account for WARP inside WARP: created") }
+            val (x, g) = Nat64.open(env, account, t, store.gateway, round, socks)
+            store.gateway = g.country
+            return x
+        }
+
+        /** Asks on a thread of its own which country the sites see. */
+        private fun lookAtCountry(x: Tunnel) {
+            val cancel = round
+            Thread({
+                val c = (0..2).firstNotNullOfOrNull { n -> if (n > 0) Thread.sleep(3_000); if (cancel.cancelled || !x.core.alive) null else x.country() } ?: return@Thread
+                Wm.note("Country of the exit: $c")
+                main.post { if (session === this && !cancel.cancelled && x.core.alive) Wm.state.value.let { if (it.stage == Stage.ON) Wm.set(it.copy(country = c)) } }
+            }, "wm-country").apply { isDaemon = true }.start()
+        }
+
+        /** Raises Android's VPN if it isn't up yet and watches the tunnel [t] and the exit [x] in it, the same without one; returns why it ended. */
+        private fun watch(t: Tunnel, x: Tunnel): String {
             lostSince = 0
-            raise(t)
+            raise(x)
             Wm.socks = t.socks
             everOn = true
             failed = false
             show(UiState(Stage.ON, since = SystemClock.elapsedRealtime(), classicInstead = classicInstead, awg = t.way.awg, manual = !store.plan().masque))
+            lookAtCountry(x)
             better = null
             nextLook = SystemClock.elapsedRealtime() + LOOK_MS
             var looking: Thread? = null
@@ -452,7 +521,8 @@ class WmService : VpnService() {
                 round.sleep(if (awake) 1_000 else 3_000)
                 watch.refresh()
                 val now = SystemClock.elapsedRealtime()
-                if (!t.core.alive) return "usque stopped: ${t.core.lastLine()}"
+                if (!t.core.alive) return "the tunnel stopped: ${t.core.lastLine()}"
+                if (!x.core.alive) return "the exit stopped: ${x.core.lastLine()}"
                 // usque restores short breaks itself
                 val lost = t.core.lostSince
                 if (lost != 0L && System.nanoTime() - lost > 6_000_000_000) return t.core.lastLine()
@@ -482,9 +552,9 @@ class WmService : VpnService() {
                     Thread({ lookForUpdate(t) }, "wm-update-look").apply { isDaemon = true }.start()
                 }
                 if (need && lost == 0L) {
-                    if (t.check(7_000) == null) {
+                    if (x.check(7_000) == null) {
                         round.sleep(2_000)
-                        if (t.check(7_000) == null) return "no answer through the tunnel (${t.lastError})"
+                        if (x.check(7_000) == null) return "no answer (${x.lastError})"
                     }
                     lastCheck = SystemClock.elapsedRealtime()
                     lastTick = lastCheck
@@ -593,22 +663,31 @@ class WmService : VpnService() {
 
         private fun raise(t: Tunnel? = null) {
             // outside the lock: it is a request
-            val inside = if (t != null && tun == null) (if (t.carriesIpv6()) t.ipv6 else "").also {
-                Wm.note(if (it.isEmpty()) "IPv6 in the tunnel: does not work" else "IPv6 in the tunnel: works")
+            val inside = if (t != null && (tun == null || tunKind != kind)) (if (t.carriesIpv6()) t.ipv6 else "").also {
+                if (t.ipv6.isNotEmpty()) Wm.note(if (it.isEmpty()) "IPv6 in the tunnel: does not work" else "IPv6 in the tunnel: works")
             } else null
             synchronized(tunLock) { raise(inside) }
         }
 
         private fun raise(inside: String?) {
             if (inside != null) ipv6 = inside
-            if (tun == null) tun = establish()
-            if (!Hev.running && !Hev.start(tun!!, socks, MTU)) throw IllegalStateException("the VPN interface did not start")
+            val old = tun
+            if (old == null) tun = establish()
+            else if (tunKind != kind && inside != null) {
+                val new = establish()
+                Hev.stop()
+                tun = new
+                old.close()
+            }
+            if (!Hev.running && !hev(tun!!)) throw IllegalStateException("the VPN interface did not start")
         }
 
         private fun establish(): ParcelFileDescriptor {
             val b = Builder().setSession("WM").setMtu(MTU).setBlocking(false)
                 .addAddress(Hev.ADDRESS, 32).addRoute("0.0.0.0", 0)
-            Account.DNS.forEach { b.addDnsServer(it) }
+            tunKind = kind
+            // names for Opera are taken down at the first address only, see Hev
+            (if (kind.opera != null) Account.DNS.take(1) else Account.DNS).forEach { b.addDnsServer(it) }
             ipv6Applied = store.ipv6
             // The public address of our WARP device: with a private one (fd00::) the
             // apps would take IPv4 wherever there is a choice. Without any address
@@ -648,7 +727,7 @@ class WmService : VpnService() {
                     Hev.stop()
                     tun = new
                     old.close()
-                    Hev.start(new, socks, MTU)
+                    hev(new)
                     Wm.note("Apps: ${appsApplied.mode} ${appsApplied.apps.size}, torrent clients: ${appsApplied.torrents}, IPv6: ${ipv6Applied && ipv6.isNotEmpty()}")
                 } catch (e: Exception) {
                     Wm.note("Apps: $e")

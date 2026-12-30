@@ -116,28 +116,37 @@ fun main(args: Array<String>) {
             w.stop()
         }
     }
-    fun out(name: String, open: (Tunnel) -> Pair<Tunnel, Long>) = step(name) {
+    /** Where we come out and how quickly, behind a second layer. */
+    fun seen(x: Tunnel): String {
+        fun ask(host: String, path: String) = try { Http.request("GET", host, path, Dialers.socks(x.socks)).text.trim().replace(Regex("\\s+"), " ").take(60) } catch (e: Exception) { "${e.message}" }
+        check(!SocksCheck.check(x.socks.host, x.socks.port, "x", "y", 3_000).ok) { "SOCKS works without the login" }
+        val speed = Http.speed("fsn1-speed.hetzner.com", "/100MB.bin", Dialers.socks(x.socks), 6_000) * 8 / 1_000_000
+        return "${x.country()} for Cloudflare, ${ask("api.country.is", "/")} for others, $speed Mbit/s from Germany"
+    }
+    step("WARP inside WARP") {
         val (t, _) = Tunnel.open(env, account, ways[0], false, 12_000, cancel)
         try {
-            val (x, ms) = open(t)
-            try {
-                fun ask(host: String, path: String, by: Tunnel) = try { Http.request("GET", host, path, Dialers.socks(by.socks)).text.trim().take(60) } catch (e: Exception) { "${e.message}" }
-                for ((n, by) in listOf("before" to t, "after" to x)) println("        $n: Cloudflare says ${by.country()}, others " +
-                    listOf("ipinfo.io" to "/country", "ifconfig.co" to "/country-iso", "api.country.is" to "/").joinToString { (h, p) -> "$h: ${ask(h, p, by)}" })
-                val speed = Http.speed(Scanner.SPEED_HOST, "/__down?bytes=20000000", Dialers.socks(x.socks), 8_000) * 8 / 1_000_000
-                val alone = Http.speed(Scanner.SPEED_HOST, "/__down?bytes=20000000", Dialers.socks(t.socks), 8_000) * 8 / 1_000_000
-                check(!SocksCheck.check(x.socks.host, x.socks.port, "x", "y", 3_000).ok) { "SOCKS works without the login" }
-                "$ms ms, $speed Mbit/s (without: $alone), IPv6: ${x.carriesIpv6()}"
-            } finally { x.stop() }
+            println("        first tunnel: ${seen(t)}")
+            val inner = reg.registerAwgVia(Registrar.Road("our tunnel", WarpApi.HOST_NEW, Dialers.socks(t.socks)))
+            // the machine is not in one of the gateways' countries every time, so two of them
+            val got = listOf("NL", "FI").map { c ->
+                val (x, g) = Nat64.open(env, inner, t, c, cancel)
+                try { println("        ${g.country}: ${seen(x)}"); check(x.country() == g.country) { "${x.country()} instead of ${g.country}" }; g.country } finally { x.stop() }
+            }
+            got.joinToString()
         } finally { t.stop() }
     }
-    var inner: AwgAccount? = null
-    for (g in Nat64.GATEWAYS) out("WARP inside WARP: ${g.country}, ${g.prefix}") { t ->
-        val a = inner ?: reg.registerAwgVia(Registrar.Road("our tunnel", WarpApi.HOST_NEW, Dialers.socks(t.socks))).also { inner = it }
-        println("        answers: ${Nat64.alive(t, listOf(g)).size == 1}")
-        Tunnel.openAwg(env, a, Nat64.way(g), 8_000, cancel, link = t.socks)
+    step("Opera inside WARP") {
+        val (t, _) = Tunnel.open(env, account, ways[0], false, 12_000, cancel)
+        try {
+            // free servers, one region or another may be down
+            val got = listOf("EU", "AM", "AS").filter { r ->
+                try { Tunnel.openOpera(env, r, t, cancel).first.let { x -> try { println("        $r: ${seen(x)}") } finally { x.stop() } }; true } catch (e: Exception) { println("        $r: ${e.message}"); false }
+            }
+            check(got.isNotEmpty()) { "no region works" }
+            got.joinToString()
+        } finally { t.stop() }
     }
-    for (region in listOf("EU", "AM", "AS")) out("Opera inside WARP: $region") { Tunnel.openOpera(env, region, it, cancel) }
     step("HTTP/2 on other addresses") {
         val f = Scanner(env, account, false, cancel).check(ScanPlan.byHand(Protocol.H2, listOf(443), listOf("ozon.ru"), ""))
         "${f.size} of 18"

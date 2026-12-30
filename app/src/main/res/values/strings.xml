@@ -208,4 +208,24 @@
     <string name="torrents_short">Torrents go directly, the rest through the tunnel</string>
     <string name="address_no_h2">HTTP/2 is chosen, and this address does not answer over it. Take %1$s.</string>
     <string name="protocol_no_h2">The address %1$s is set by hand and does not answer over HTTP/2. Take %2$s.</string>
+    <string name="exit">Way out to the internet</string>
+    <string name="exit_text">Which country the sites see</string>
+    <string name="exit_now">%1$s, now %2$s</string>
+    <string name="exit_cf">Cloudflare</string>
+    <string name="exit_cf_note">The quickest. Usually an address of your own country</string>
+    <string name="exit_warp">WARP inside WARP</string>
+    <string name="exit_warp_note">Usually the Netherlands or Finland. Calls work</string>
+    <string name="exit_eu">Opera, Europe</string>
+    <string name="exit_am">Opera, America</string>
+    <string name="exit_as">Opera, Asia</string>
+    <string name="exit_opera_note">A second choice, without calls and games</string>
+    <string name="exit_what">What changes</string>
+    <string name="exit_what_warp">The internet gets slower. The second tunnel goes through a free gateway abroad, which sees only encrypted packets. If no gateway answers, the internet waits.</string>
+    <string name="exit_what_opera">The internet gets slower. Calls and games may not work: Opera does not carry UDP. Its servers are free and sometimes do not answer.</string>
+    <string name="try_exit">The tunnel is up, opening the way out abroad</string>
+    <string name="noexit">The way out does not answer</string>
+    <string name="noexit_text">The tunnel works, the way out abroad did not open</string>
+    <string name="noexit_paused">The internet is paused, so that sites do not see an address of your country</string>
+    <string name="noexit_hint">I keep trying</string>
+    <string name="noexit_cloudflare">Go out through Cloudflare</string>
 </resources>

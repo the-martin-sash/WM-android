@@ -23,6 +23,7 @@ import androidx.core.view.WindowCompat
 import app.wm.android.ui.*
 import app.wm.core.Account
 import app.wm.core.Endpoint
+import app.wm.core.Exit
 import app.wm.core.Protocol
 import app.wm.core.Update
 
@@ -92,17 +93,18 @@ class MainActivity : ComponentActivity() {
                 when (screen) {
                     Screen.APPS -> leaveApps()
                     Screen.UPDATE -> leaveUpdate()
-                    else -> screen = if (screen == Screen.SETTINGS) Screen.MAIN else Screen.SETTINGS
+                    else -> screen = if (screen == Screen.SETTINGS || screen == Screen.EXIT) Screen.MAIN else Screen.SETTINGS
                 }
             }
             WmTheme {
                 when (screen) {
                     Screen.MAIN -> MainScreen(
                         state, !hasAccount, appsSummary(remember(screen, resumed, state.stage) { AppsRule.of(this, store) }), pause, found?.name?.takeIf { it != skipped }, { openUpdate(Screen.MAIN) }, ::press, { screen = Screen.SETTINGS }, ::pickFile,
-                        onApps = { screen = Screen.APPS }, onPause = { pause = it; store.pause = it },
-                        onAuto = { store.backToAuto(); connect() }
+                        onApps = { screen = Screen.APPS }, exit = exitSummary(remember(screen, state.stage) { store.exit }, state.country), onExit = { screen = Screen.EXIT }, onPause = { pause = it; store.pause = it },
+                        onAuto = { store.backToAuto(); connect() }, onCloudflare = { store.exit = Exit.CLOUDFLARE; connect() }
                     )
                     Screen.APPS -> AppsScreen(store, ::leaveApps)
+                    Screen.EXIT -> ExitScreen(store, { screen = Screen.MAIN }) { screen = Screen.MAIN; connect() }
                     Screen.UPDATE -> found?.let { u ->
                         UpdateScreen(u, step, allow, state.stage != Stage.OFF, ::leaveUpdate, { update(u) }) {
                             store.skipped = u.name
@@ -167,7 +169,7 @@ class MainActivity : ComponentActivity() {
         // a torrent client may be new here
         Wm.send(this, WmService.APPS)
         // the user is looking: don't wait for the next attempt or the next look at the quicker ways
-        if (Wm.state.value.let { it.stage == Stage.FAIL || it.stage == Stage.AGAIN || it.awg }) Wm.send(this, WmService.KICK)
+        if (Wm.state.value.let { it.stage == Stage.FAIL || it.stage == Stage.AGAIN || it.stage == Stage.NOEXIT || it.awg }) Wm.send(this, WmService.KICK)
     }
 
     /**

@@ -15,7 +15,7 @@ wait_for() { # stages seconds
   for i in $(seq 1 $(($2 * 2))); do s="$(state)"; for w in $1; do [ "$s" = "$w" ] && return 0; done; sleep 0.4; done
   say "waited for '$1', it is '$(state)'"; return 1
 }
-trace() { # as the shell user, whose traffic goes through the VPN
+trace() { # [site] [seconds]; as the shell user, whose traffic goes through the VPN
   adb shell "(printf 'GET /cdn-cgi/trace HTTP/1.0\r\nHost: ${1:-www.cloudflare.com}\r\n\r\n'; sleep ${2:-4}) | nc ${1:-www.cloudflare.com} 80" 2>&1 | tr -d '\r'
 }
 tap() { # by description or text; only on screens that stand still
@@ -253,6 +253,49 @@ if [ "$API" -ge 30 ]; then
   for i in 1 2 3 4; do trace > /tmp/boot; grep -q "warp=on" /tmp/boot && break; say "request $i after the start: $(head -c 200 /tmp/boot)"; sleep 4; done
   ok "traffic goes through WARP then" 'grep -q "warp=on" /tmp/boot'; log | tail -4
 fi
+# --- other ways out to the internet
+where() { trace "" 6 | sed -n 's/^loc=//p'; }
+udp() { # bytes of the answer to a DNS question asked over UDP by another app
+  adb shell "(printf '\\022\\064\\001\\000\\000\\001\\000\\000\\000\\000\\000\\000\\007example\\003com\\000\\000\\001\\000\\001'; sleep 3) | nc -u -w 4 9.9.9.9 53 | wc -c" 2>/dev/null | tr -d '\r '
+}
+go_out() { # name of the choice, name for the screenshot
+  tap "$(t 'Выход в интернет' 'Way out to the internet')"; sleep 1; tap "$1"; sleep 1; shot "exit-$2"
+  tap "$(t 'Сохранить и проверить' 'Save and check')"; sleep 2
+}
+adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 3
+[ "$(state)" = ON ] || adb shell input tap $LOGO
+wait_for ON 90; sleep 2; HOME_="$(where)"; say "at home: $HOME_, UDP: $(udp)"
+go_out "$(t 'WARP внутри WARP' 'WARP inside WARP')" warp
+ok "WARP inside WARP connects" 'wait_for ON 120'; sleep 6; shot on-warp
+W="$(where)"; say "sites see $W"
+ok "the country is another one" '[ -n "$W" ] && [ "$W" != "$HOME_" ]'
+[ "$API" -ge 30 ] && ok "UDP goes through it" '[ "$(udp)" -gt 30 ]'
+if [ $ROOT = 1 ]; then
+  adb shell 'su 0 kill -9 $(pidof libawg.so)'; sleep 3
+  ok "a killed exit comes back" 'wait_for ON 90'; sleep 2
+  ok "still abroad" '[ "$(where)" = "$W" ]'
+fi
+for r in "$(t 'Opera, Европа' 'Opera, Europe')" "$(t 'Opera, Америка' 'Opera, America')"; do
+  go_out "$r" opera; wait_for ON 100 && { OP="$r"; break; }
+done
+ok "Opera inside WARP connects" '[ "$(state)" = ON ]'; sleep 8; shot on-opera
+O="$(trace "" 8)"; echo "$O" | grep -E "^(HTTP|ip|loc|warp)|nc:"
+ok "names and traffic go through Opera" 'echo "$O" | grep -q "^ip=77\.111\."'
+[ "$API" -ge 30 ] && ok "UDP does not leave past Opera" '[ "$(udp)" -lt 13 ]'
+if [ $ROOT = 1 ]; then
+  LIB="$(adb shell pm path $P | tr -d '\r' | sed -n 's/^package:\(.*\)\/base.apk$/\1/p' | head -1)/lib/x86_64/libopera.so"
+  adb shell su 0 chmod 000 "$LIB"; adb shell 'su 0 kill -9 $(pidof libopera.so)'
+  ok "tells that the exit is gone" 'wait_for NOEXIT 60'; sleep 2; shot noexit
+  ok "nothing goes around it meanwhile" '! trace | grep -q "^ip="'
+  adb shell su 0 chmod 755 "$LIB"
+  tap "$(t 'Выйти через Cloudflare' 'Go out through Cloudflare')"; sleep 2
+else
+  go_out Cloudflare cf
+fi
+ok "back to Cloudflare" 'wait_for ON 60'; sleep 2
+ok "at home again" '[ "$(where)" = "$HOME_" ]'
+[ "$API" -ge 30 ] && ok "IPv6 is back" 'trace6 | grep -q "warp=on"'
+log | tail -25
 # --- WM updates itself from the newest test build on GitHub
 look() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml; }
 if [ -n "$OLD" ]; then

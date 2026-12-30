@@ -1,5 +1,8 @@
 package app.wm.core
 
+/** Where the traffic leaves for the internet once it is through the tunnel; [opera]: Opera's name of the region. */
+enum class Exit(val opera: String? = null) { CLOUDFLARE, WARP, EUROPE("EU"), AMERICA("AM"), ASIA("AS") }
+
 /**
  * WARP inside WARP. Cloudflare gives an address of the country a device
  * connects from, and it does not answer a device that comes straight from
@@ -43,5 +46,25 @@ object Nat64 {
             }.apply { isDaemon = true; start() }
         }.forEach { it.join(8_000) }
         return gateways.filter { it in ok }
+    }
+
+    /**
+     * Opens the second tunnel inside [link] through the first gateway that
+     * lets it through; [first]: the country that worked the last time.
+     */
+    fun open(env: Env, account: AwgAccount, link: Tunnel, first: String?, cancel: Cancel, socks: LocalSocks = Net.newSocks()): Pair<Tunnel, Gateway> {
+        val ready = alive(link, GATEWAYS.sortedBy { it.country != first })
+        cancel.check()
+        env.log("WARP inside WARP: gateways that answer: ${ready.joinToString { it.country }.ifEmpty { "none" }}")
+        var last: Exception = IllegalStateException("no gateway answers")
+        for (g in ready) try {
+            return Tunnel.openAwg(env, account, way(g), 7_000, cancel, socks, link.socks).first to g
+        } catch (e: Cancelled) {
+            throw e
+        } catch (e: Exception) {
+            env.log("WARP inside WARP, ${g.country}: ${e.message}")
+            last = e
+        }
+        throw last
     }
 }

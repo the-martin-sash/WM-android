@@ -12,11 +12,15 @@ object Hev {
 
     val running: Boolean get() = nativeIsRunning()
 
-    fun start(tun: ParcelFileDescriptor, socks: LocalSocks, mtu: Int): Boolean {
+    /**
+     * [names]: for a server without UDP. The apps' DNS questions are answered
+     * here with stand-in addresses, and the server gets the names themselves.
+     */
+    fun start(tun: ParcelFileDescriptor, socks: LocalSocks, mtu: Int, names: Boolean = false): Boolean {
         stop()
         // Apps then use TCP instead of QUIC: a tunnel carries it faster
         nativeSetRejectQuic(true)
-        nativeSetRejectNonDnsUdp(false)
+        nativeSetRejectNonDnsUdp(names)
         val config = """
             tunnel:
               mtu: $mtu
@@ -28,6 +32,12 @@ object Hev {
               udp: 'udp'
               username: '${socks.username}'
               password: '${socks.password}'
+            mapdns:
+              address: ${app.wm.core.Account.DNS[0]}
+              port: 53
+              network: 100.64.0.0
+              netmask: 255.192.0.0
+              cache-size: ${if (names) 10000 else 0}
             misc:
               task-stack-size: 32768
               connect-timeout: 8000

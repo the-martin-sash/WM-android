@@ -12,7 +12,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-enum class Stage { OFF, SCAN, TRY, ON, AGAIN, FAIL, NONET, WIFI }
+enum class Stage { OFF, SCAN, TRY, ON, AGAIN, FAIL, NONET, WIFI, NOEXIT }
 
 /** What the main screen shows. */
 data class UiState(
@@ -37,6 +37,10 @@ data class UiState(
     val direct: Boolean = false,
     /** FAIL: there is no account yet. */
     val noAccount: Boolean = false,
+    /** TRY: the tunnel is up, the exit behind it is being opened. */
+    val exiting: Boolean = false,
+    /** ON: two letters of the country the sites see, once it is known. */
+    val country: String? = null,
     /** OFF: another VPN app took over. */
     val revoked: Boolean = false
 )

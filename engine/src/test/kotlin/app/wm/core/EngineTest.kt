@@ -172,6 +172,8 @@ class EngineTest {
         assertEquals("162.159.199.2", ScanPlan.insteadForHttp2("162.159.199.1"))
         assertNull(ScanPlan.insteadForHttp2("162.159.198.2"))
         assertEquals(listOf("162.159.198.2", "162.159.199.2"), Ladder.steps(emptyList(), null).filter { it.way.http2 }.map { it.way.host })
+        for (g in Nat64.GATEWAYS) assertTrue(Net.isIp(Nat64.embed(g, "162.159.192.1")), g.prefix)
+        assertEquals("2a00:1098:2b::1:a29f:c001", Nat64.way(Nat64.GATEWAYS[0]).host)
         assertTrue(Updates.isLicense("abcd1234-ABCD1234-00000000") && !Updates.isLicense("abcd1234-ABCD1234"))
     }
 

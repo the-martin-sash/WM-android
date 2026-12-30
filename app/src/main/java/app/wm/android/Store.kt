@@ -8,6 +8,7 @@ import androidx.core.content.edit
 import app.wm.core.Account
 import app.wm.core.AwgAccount
 import app.wm.core.Endpoint
+import app.wm.core.Exit
 import app.wm.core.MiniJson
 import app.wm.core.Net
 import app.wm.core.Net6
@@ -43,6 +44,18 @@ class Store(context: Context) {
         get() = p.getString("awg", null)?.let { Vault.open(it) }?.let { AwgAccount.parseOrNull(it) }
         set(v) = p.edit(commit = true) { if (v == null) remove("awg") else putString("awg", Vault.seal(v.toText())) }
 
+    /** The device of the second tunnel, for WARP inside WARP. */
+    var inner: AwgAccount?
+        get() = p.getString("inner", null)?.let { Vault.open(it) }?.let { AwgAccount.parseOrNull(it) }
+        set(v) = p.edit(commit = true) { if (v == null) remove("inner") else putString("inner", Vault.seal(v.toText())) }
+    var exit: Exit
+        get() = Exit.entries.firstOrNull { it.name == p.getString("exit", null) } ?: Exit.CLOUDFLARE
+        set(v) = p.edit { putString("exit", v.name) }
+    /** The country of the gateway that worked last for WARP inside WARP. */
+    var gateway: String?
+        get() = p.getString("gateway", null)
+        set(v) = p.edit { putString("gateway", v) }
+
     var autostart: Boolean
         get() = p.getBoolean("autostart", false)
         set(v) = p.edit { putBoolean("autostart", v) }
@@ -66,6 +79,7 @@ class Store(context: Context) {
         account = null
         spare = null
         awg = null
+        inner = null
         spareTriedAt = 0
     }
 
