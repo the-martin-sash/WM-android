@@ -16,7 +16,7 @@ wait_for() { # stages seconds
   say "waited for '$1', it is '$(state)'"; return 1
 }
 trace() { # [site] [seconds]; as the shell user, whose traffic goes through the VPN
-  adb shell "(printf 'GET /cdn-cgi/trace HTTP/1.0\r\nHost: ${1:-www.cloudflare.com}\r\n\r\n'; sleep ${2:-4}) | nc ${1:-www.cloudflare.com} 80" 2>&1 | tr -d '\r'
+  timeout 40 adb shell "(printf 'GET /cdn-cgi/trace HTTP/1.0\r\nHost: ${1:-www.cloudflare.com}\r\n\r\n'; sleep ${2:-4}) | nc ${1:-www.cloudflare.com} 80" 2>&1 | tr -d '\r'
 }
 tap() { # by description or text; only on screens that stand still
   adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml > /tmp/u.xml
@@ -256,7 +256,9 @@ fi
 # --- other ways out to the internet
 where() { trace "" 6 | sed -n 's/^loc=//p'; }
 udp() { # bytes of the answer to a DNS question asked over UDP by another app
-  adb shell "(printf '\\022\\064\\001\\000\\000\\001\\000\\000\\000\\000\\000\\000\\007example\\003com\\000\\000\\001\\000\\001'; sleep 3) | nc -u -w 4 9.9.9.9 53 | wc -c" 2>/dev/null | tr -d '\r '
+  [ "$API" -ge 30 ] || { echo 0; return; }
+  # nc does not end by itself here; what has come by then is counted
+  timeout 12 adb shell "(printf '\\022\\064\\001\\000\\000\\001\\000\\000\\000\\000\\000\\000\\007example\\003com\\000\\000\\001\\000\\001'; sleep 3) | timeout 5 nc -u 9.9.9.9 53 | wc -c" 2>/dev/null | tr -d '\r '
 }
 go_out() { # name of the choice, name for the screenshot
   tap "$(t 'Выход в интернет' 'Way out to the internet')"; sleep 1; tap "$1"; sleep 1; shot "exit-$2"

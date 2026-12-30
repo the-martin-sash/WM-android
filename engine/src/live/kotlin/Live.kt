@@ -120,8 +120,14 @@ fun main(args: Array<String>) {
     fun seen(x: Tunnel): String {
         fun ask(host: String, path: String) = try { Http.request("GET", host, path, Dialers.socks(x.socks)).text.trim().replace(Regex("\\s+"), " ").take(60) } catch (e: Exception) { "${e.message}" }
         check(!SocksCheck.check(x.socks.host, x.socks.port, "x", "y", 3_000).ok) { "SOCKS works without the login" }
-        val speed = Http.speed("fsn1-speed.hetzner.com", "/100MB.bin", Dialers.socks(x.socks), 6_000) * 8 / 1_000_000
-        return "${x.country()} for Cloudflare, ${ask("api.country.is", "/")} for others, $speed Mbit/s from Germany"
+        val speed = try {
+            Http.fetch("https://github.com/the-martin-sash/WM-android/releases/download/v0.6.0/WM-v0.6.0-universal.apk", Dialers.socks(x.socks)) { f ->
+                val start = System.nanoTime(); val buf = ByteArray(32 * 1024); var n = 0L
+                while (System.nanoTime() - start < 6_000_000_000) { val r = f.stream.read(buf); if (r < 0) break; n += r }
+                n * 8_000 / (System.nanoTime() - start)
+            }
+        } catch (e: Exception) { println("        speed: ${e.message}"); 0L }
+        return "${x.country()} for Cloudflare, ${ask("api.country.is", "/")} for others, $speed Mbit/s from GitHub"
     }
     step("WARP inside WARP") {
         val (t, _) = Tunnel.open(env, account, ways[0], false, 12_000, cancel)
