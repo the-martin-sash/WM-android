@@ -76,7 +76,9 @@ object Awg {
     )
 
     fun runConfig(a: AwgAccount, way: Way, socks: LocalSocks, handshakeMs: Long, link: LocalSocks? = null): String = MiniJson.write(linkedMapOf(
-        "private_key" to a.privateKey, "addresses" to a.addresses, "dns" to Account.DNS,
+        "private_key" to a.privateKey, 
+        // IPv6 needs packets of 1280 bytes, there is no room for them inside another tunnel
+        "addresses" to if (link == null) a.addresses else a.addresses.filter { ':' !in it }, "dns" to Account.DNS,
         // Inside another tunnel there is nobody to hide from, and the packets have to fit into its 1280 bytes
         "mtu" to if (link == null) 1280 else 1200, "awg" to if (link == null) disguise(way.sni) else emptyMap(),
         "client_id" to if (link == null) "" else a.clientId,

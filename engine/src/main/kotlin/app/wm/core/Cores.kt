@@ -150,7 +150,7 @@ class Tunnel(val way: Way, val socks: LocalSocks, val core: Core, val ipv6: Stri
             env: Env, account: AwgAccount, way: Way, timeoutMs: Long, cancel: Cancel, socks: LocalSocks = Net.newSocks(), link: LocalSocks? = null
         ): Pair<Tunnel, Long> {
             val config = env.secretFile(Awg.runConfig(account, way, socks, timeoutMs, link))
-            return finish(config, way, socks, account.ipv6, timeoutMs, cancel) {
+            return finish(config, way, socks, if (link == null) account.ipv6 else "", timeoutMs, cancel) {
                 Core.start(env, Core.AWG, listOf("run", "-c", config.absolutePath), emptyMap(), "READY", timeoutMs + 1_000, cancel)
             }
         }
