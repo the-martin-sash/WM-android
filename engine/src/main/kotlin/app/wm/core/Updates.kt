@@ -65,7 +65,16 @@ object Updates {
             if (feed.code != 200 || "<feed" !in feed.text) throw IOException("GitHub: HTTP ${r.code}, feed: HTTP ${feed.code}")
             fromFeed(feed.text)
         }
-        val (update, release) = choose(list, version, testBuild) ?: return null
+        var left = list
+        while (true) {
+            val (update, release) = choose(left, version, testBuild) ?: return null
+            ready(update, release, dialer, abis)?.let { return it }
+            // its files are still on the way: the release before it, if that is news too
+            left = left.filter { it !== release }
+        }
+    }
+
+    private fun ready(update: Update, release: Release, dialer: Dialer, abis: List<String>): Update? {
         val base = FILES + release.tag + "/"
         val sums = Http.fetch(base + SUMS, dialer) { a -> if (a.code == 200) String(a.stream.readBytes(), Charsets.UTF_8) else if (a.code == 404) null else throw IOException("$SUMS: HTTP ${a.code}") }
             ?: return null

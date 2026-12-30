@@ -116,6 +116,31 @@ fun main(args: Array<String>) {
             w.stop()
         }
     }
+    fun out(name: String, open: (Tunnel) -> Pair<Tunnel, Long>) = step(name) {
+        val (t, _) = Tunnel.open(env, account, ways[0], false, 12_000, cancel)
+        try {
+            val (x, ms) = open(t)
+            try {
+                fun ask(host: String, path: String, by: Tunnel) = try { Http.request("GET", host, path, Dialers.socks(by.socks)).text.trim().take(60) } catch (e: Exception) { "${e.message}" }
+                for ((n, by) in listOf("before" to t, "after" to x)) println("        $n: Cloudflare says ${by.country()}, others " +
+                    listOf("ipinfo.io" to "/country", "ifconfig.co" to "/country-iso", "api.country.is" to "/").joinToString { (h, p) -> "$h: ${ask(h, p, by)}" })
+                val speed = Http.speed(Scanner.SPEED_HOST, "/__down?bytes=20000000", Dialers.socks(x.socks), 8_000) * 8 / 1_000_000
+                val alone = Http.speed(Scanner.SPEED_HOST, "/__down?bytes=20000000", Dialers.socks(t.socks), 8_000) * 8 / 1_000_000
+                check(!SocksCheck.check(x.socks.host, x.socks.port, "x", "y", 3_000).ok) { "SOCKS works without the login" }
+                "$ms ms, $speed Mbit/s (without: $alone), IPv6: ${x.carriesIpv6()}"
+            } finally { x.stop() }
+        } finally { t.stop() }
+    }
+    for (link in listOf("our tunnel")) out("WARP inside WARP") { t ->
+        val inner = reg.registerAwgVia(Registrar.Road(link, WarpApi.HOST_NEW, Dialers.socks(t.socks)))
+        var r: Pair<Tunnel, Long>? = null
+        for (w in Awg.inside()) {
+            val one = try { Tunnel.openAwg(env, inner, w, 6_000, cancel, link = t.socks) } catch (e: Exception) { println("        ${w.endpoint}: ${e.message}"); null }
+            if (one != null) { println("        ${w.endpoint}: ${one.second} ms, ${one.first.country()}"); if (r == null) r = one else one.first.stop() }
+        }
+        r ?: error("nothing answers inside")
+    }
+    for (region in listOf("EU", "AM", "AS")) out("Opera inside WARP: $region") { Tunnel.openOpera(env, region, it, cancel) }
     step("HTTP/2 on other addresses") {
         val f = Scanner(env, account, false, cancel).check(ScanPlan.byHand(Protocol.H2, listOf(443), listOf("ozon.ru"), ""))
         "${f.size} of 18"

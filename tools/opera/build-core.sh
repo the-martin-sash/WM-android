@@ -2,7 +2,7 @@
 # Build opera-proxy (MIT, github.com/Alexey71/opera-proxy, a fork of
 # Snawoot/opera-proxy) from a pinned commit as a static Linux executable per
 # ABI and place it into jniLibs as libopera.so, next to the other cores.
-# trames.patch: a login for the local proxy, a ready marker, and the start of
+# trames.patch: a login for the local proxy, HTTP or SOCKS, a ready marker, and the start of
 # a tunnelled stream is no longer lost when it comes with the CONNECT answer.
 set -euo pipefail
 OPERA_COMMIT="a5cbe687c4aef91b412838186ff0b1770d87de99"

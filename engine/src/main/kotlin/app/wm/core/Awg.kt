@@ -73,13 +73,18 @@ object Awg {
         "i1" to QuicInitial.signature(mask.takeIf { QuicInitial.isValidSni(it) } ?: MASK)
     )
 
-    fun runConfig(a: AwgAccount, way: Way, socks: LocalSocks, handshakeMs: Long): String = MiniJson.write(linkedMapOf(
-        "private_key" to a.privateKey, "addresses" to a.addresses, "dns" to Account.DNS, "mtu" to 1280,
-        "awg" to disguise(way.sni),
+    fun runConfig(a: AwgAccount, way: Way, socks: LocalSocks, handshakeMs: Long, link: LocalSocks? = null): String = MiniJson.write(linkedMapOf(
+        "private_key" to a.privateKey, "addresses" to a.addresses, "dns" to Account.DNS,
+        // Inside another tunnel there is nobody to hide from, and the packets have to fit into its 1280 bytes
+        "mtu" to if (link == null) 1280 else 1200, "awg" to if (link == null) disguise(way.sni) else emptyMap(),
+        "upstream" to link?.let { linkedMapOf("address" to "${it.host}:${it.port}", "username" to it.username, "password" to it.password) },
         "peer" to linkedMapOf("public_key" to a.peerKey, "endpoint" to way.endpoint, "keepalive" to "25"),
         "socks" to linkedMapOf("listen" to "${socks.host}:${socks.port}", "username" to socks.username, "password" to socks.password),
         "log_level" to "error", "handshake_timeout_ms" to handshakeMs
     ))
+
+    /** Addresses for WARP inside WARP: one of every network, the usual port first. */
+    fun inside(): List<Way> = PREFIXES.shuffled().zip(PORTS + PORTS).map { (p, port) -> Way(false, "$p.1", port, "", awg = true) }
 
     /** A WireGuard key pair, private and public, made by the helper. */
     fun newKeys(env: Env): Pair<String, String> {

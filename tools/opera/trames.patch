@@ -34,8 +34,31 @@ index e965e9a..1bba8de 100644
  }
  
  // prefixConn wraps a net.Conn with a replacement Reader so that bytes that were
+diff --git a/handler/socks.go b/handler/socks.go
+index 1240093..95728b6 100644
+--- a/handler/socks.go
++++ b/handler/socks.go
+@@ -6,6 +6,7 @@ import (
+ 	"io"
+ 	"log"
+ 	"net"
++	"os"
+ 	"strings"
+ 
+ 	"github.com/Alexey71/opera-proxy/dialer"
+@@ -29,6 +30,10 @@ func NewSocksServer(dialer dialer.ContextDialer, logger *log.Logger) (*socks5.Se
+ 			return handleSocksConnect(ctx, writer, request, dialer)
+ 		}),
+ 	}
++	// Trames: the same per-session login as for the HTTP proxy
++	if user, password, ok := strings.Cut(os.Getenv("TRAMES_PROXY_AUTH"), ":"); ok {
++		opts = append(opts, socks5.WithCredential(socks5.StaticCredentials{user: password}))
++	}
+ 	return socks5.NewServer(opts...), nil
+ }
+ 
 diff --git a/main.go b/main.go
-index 396d9d2..e05b431 100644
+index 396d9d2..4edcd75 100644
 --- a/main.go
 +++ b/main.go
 @@ -1058,6 +1058,7 @@ func run() int {
@@ -46,7 +69,12 @@ index 396d9d2..e05b431 100644
  				return err
  			}
  			if addresser, ok := handlerDialer.(interface{ Address() (string, error) }); ok {
-@@ -1126,8 +1127,9 @@ func run() int {
+@@ -1122,12 +1123,14 @@ func run() int {
+ 			return 16
+ 		}
+ 		mainLogger.Info("Init complete.")
++		tramesReady()
+ 		go func() {
  			errChan <- socks.ListenAndServe("tcp", args.bindAddress)
  		}()
  	} else {

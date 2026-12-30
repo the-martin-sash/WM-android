@@ -145,13 +145,41 @@ class Tunnel(val way: Way, val socks: LocalSocks, val core: Core, val ipv6: Stri
             }
         }
 
-        /** The same over AmneziaWG; ready only after a completed handshake. */
+        /** The same over AmneziaWG; ready only after a completed handshake. [link]: another tunnel to run inside of. */
         fun openAwg(
-            env: Env, account: AwgAccount, way: Way, timeoutMs: Long, cancel: Cancel, socks: LocalSocks = Net.newSocks()
+            env: Env, account: AwgAccount, way: Way, timeoutMs: Long, cancel: Cancel, socks: LocalSocks = Net.newSocks(), link: LocalSocks? = null
         ): Pair<Tunnel, Long> {
-            val config = env.secretFile(Awg.runConfig(account, way, socks, timeoutMs))
+            val config = env.secretFile(Awg.runConfig(account, way, socks, timeoutMs, link))
             return finish(config, way, socks, account.ipv6, timeoutMs, cancel) {
                 Core.start(env, Core.AWG, listOf("run", "-c", config.absolutePath), emptyMap(), "READY", timeoutMs + 1_000, cancel)
+            }
+        }
+
+        /** opera-proxy as a SOCKS5 server of its own, run inside [link]: TCP only, and no IPv6. */
+        fun openOpera(env: Env, region: String, link: Tunnel, cancel: Cancel, socks: LocalSocks = Net.newSocks()): Pair<Tunnel, Long> {
+            // asked through the tunnel: opera-proxy itself would ask around it
+            val api = Doh.over(Dialers.socks(link.socks), Opera.API_HOST).firstOrNull() ?: throw IllegalStateException("no address of ${Opera.API_HOST}")
+            cancel.check()
+            val l = link.socks
+            val core = Core.start(
+                env, Core.OPERA, listOf(
+                    "-socks-mode", "-bind-address", "${socks.host}:${socks.port}", "-country", region, "-verbosity", "30",
+                    "-proxy", "socks5://${l.username}:${l.password}@${l.host}:${l.port}", "-api-address", api,
+                    "-timeout", "10s", "-init-retries", "2", "-server-selection", "fastest",
+                    "-server-selection-timeout", "15s", "-server-selection-dl-limit", "102400"
+                ), mapOf("TRAMES_PROXY_AUTH" to "${socks.username}:${socks.password}"), "READY opera-proxy", 45_000, cancel
+            )
+            val t = Tunnel(link.way, socks, core, "")
+            try {
+                // it says "ready" a moment before it listens
+                for (i in 0..2) {
+                    t.check(8_000)?.let { return t to it }
+                    cancel.sleep(500)
+                }
+                throw CoreFailed("connected, but no answer through Opera (${t.lastError})", false)
+            } catch (e: Exception) {
+                t.stop()
+                throw e
             }
         }
 
@@ -189,6 +217,12 @@ class Tunnel(val way: Way, val socks: LocalSocks, val core: Core, val ipv6: Stri
         return r.ok && r.body.orEmpty().lines().any { it.startsWith("ip=") && ':' in it.drop(3) }
     }
 
+    /** The country Cloudflare sees behind the address we go out with, two letters; null = not known. */
+    fun country(): String? {
+        val r = SocksCheck.check(socks.host, socks.port, socks.username, socks.password, 7_000, targetHost = "www.cloudflare.com", path = "/cdn-cgi/trace", readBody = true)
+        return r.body?.lines()?.firstOrNull { it.startsWith("loc=") }?.drop(4)?.trim()?.takeIf { Regex("[A-Z]{2}").matches(it) && it != "XX" }
+    }
+
     /** Why the last [check] failed. */
     @Volatile var lastError = ""
         private set
@@ -212,11 +246,12 @@ class Tunnel(val way: Way, val socks: LocalSocks, val core: Core, val ipv6: Stri
 }
 
 /**
- * Opera's free proxies (opera-proxy), only as another road to Cloudflare's
- * registration when every direct one is blocked.
+ * Opera's free proxies (opera-proxy) as another road to Cloudflare's
+ * registration when every direct one is blocked; as the way out of the tunnel
+ * see [Tunnel.openOpera].
  */
 object Opera {
-    private const val API_HOST = "api2.sec-tunnel.com"
+    internal const val API_HOST = "api2.sec-tunnel.com"
     private const val DNS =
         "https://1.1.1.1/dns-query,https://1.0.0.1/dns-query,https://8.8.8.8/dns-query,https://9.9.9.9/dns-query,tls://77.88.8.8:853"
 

@@ -376,10 +376,18 @@ object Doh {
         }
     }
 
+    /** IPv4 addresses of a name, asked through a tunnel. */
+    fun over(dialer: Dialer, name: String): List<String> {
+        for ((_, host) in SERVERS) try { ask(dialer, host, name, 1).let { if (it.isNotEmpty()) return it } } catch (_: Exception) {}
+        return emptyList()
+    }
+
+    private fun ask(ip: String, host: String, name: String, type: Int) = ask(Dialers.direct(ip), host, name, type)
+
     @Suppress("UNCHECKED_CAST")
-    private fun ask(ip: String, host: String, name: String, type: Int): List<String> {
+    private fun ask(dialer: Dialer, host: String, name: String, type: Int): List<String> {
         val path = if (host == "dns.google") "/resolve" else "/dns-query"
-        val r = Http.request("GET", host, "$path?name=$name&type=$type", Dialers.direct(ip), mapOf("Accept" to "application/dns-json"), timeoutMs = 4_000)
+        val r = Http.request("GET", host, "$path?name=$name&type=$type", dialer, mapOf("Accept" to "application/dns-json"), timeoutMs = 4_000)
         val answers = MiniJson.parseObject(r.text)?.get("Answer") as? List<Map<String, Any?>> ?: return emptyList()
         return answers.filter { (it["type"] as? Number)?.toInt() == type }.mapNotNull { it["data"] as? String }.filter { Net.isIp(it) }
     }
