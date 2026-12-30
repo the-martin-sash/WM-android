@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net"
 	"net/netip"
@@ -139,7 +140,15 @@ func cmdRun(args []string) error {
 	// The app deletes the file once we are up; read everything first.
 	var bind conn.Bind
 	if c.Upstream != nil && c.Upstream.Address != "" {
-		bind = newSocksBind(c.Upstream.Address, c.Upstream.Username, c.Upstream.Password)
+		b := newSocksBind(c.Upstream.Address, c.Upstream.Username, c.Upstream.Password)
+		if c.ClientID != "" {
+			id, err := base64.StdEncoding.DecodeString(c.ClientID)
+			if err != nil || len(id) != 3 {
+				return fmt.Errorf("bad client id")
+			}
+			copy(b.clientID[:], id)
+		}
+		bind = b
 	}
 	t, err := startTunnel(&c, bind)
 	if err != nil {

@@ -26,6 +26,9 @@ type Config struct {
 	HandshakeTimeoutMs int `json:"handshake_timeout_ms"`
 	// Upstream SOCKS5 proxy for the tunnel's own UDP (chains); nil = direct.
 	Upstream *UpstreamConfig `json:"upstream,omitempty"`
+	// WARP's client id (three bytes, base64), sent in the reserved bytes of
+	// every packet; only with Upstream, "" = zeros.
+	ClientID string `json:"client_id"`
 }
 
 type UpstreamConfig struct {

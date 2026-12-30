@@ -13,6 +13,8 @@ class AwgAccount private constructor(private val fields: Map<String, Any?>) {
     val ipv4 get() = str("ipv4")
     val ipv6 get() = str("ipv6")
     val deviceId get() = str("id")
+    /** Three bytes, base64: by them Cloudflare tells devices behind one address apart. Empty in accounts made before WM 0.7. */
+    val clientId get() = str("client_id")
     /** Empty in accounts made by WM 0.3. */
     val token get() = str("access_token")
     val addresses: List<String> get() = listOfNotNull(ipv4.ifEmpty { null }?.let { "$it/32" }, ipv6.ifEmpty { null }?.let { "$it/128" })
@@ -36,7 +38,7 @@ class AwgAccount private constructor(private val fields: Map<String, Any?>) {
             return parseOrNull(MiniJson.write(linkedMapOf(
                 "private_key" to privateKey, "peer_public_key" to (peer?.get("public_key") as? String ?: PEER_KEY),
                 "ipv4" to (addrs?.get("v4") as? String ?: ""), "ipv6" to (addrs?.get("v6") as? String ?: ""),
-                "id" to (answer["id"] as? String ?: ""), "access_token" to (answer["token"] as? String ?: "")
+                "id" to (answer["id"] as? String ?: ""), "client_id" to (cfg["client_id"] as? String ?: ""), "access_token" to (answer["token"] as? String ?: "")
             ))) ?: throw IllegalArgumentException("incomplete answer")
         }
     }
@@ -77,6 +79,7 @@ object Awg {
         "private_key" to a.privateKey, "addresses" to a.addresses, "dns" to Account.DNS,
         // Inside another tunnel there is nobody to hide from, and the packets have to fit into its 1280 bytes
         "mtu" to if (link == null) 1280 else 1200, "awg" to if (link == null) disguise(way.sni) else emptyMap(),
+        "client_id" to if (link == null) "" else a.clientId,
         "upstream" to link?.let { linkedMapOf("address" to "${it.host}:${it.port}", "username" to it.username, "password" to it.password) },
         "peer" to linkedMapOf("public_key" to a.peerKey, "endpoint" to way.endpoint, "keepalive" to "25"),
         "socks" to linkedMapOf("listen" to "${socks.host}:${socks.port}", "username" to socks.username, "password" to socks.password),

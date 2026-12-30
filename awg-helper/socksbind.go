@@ -19,6 +19,8 @@ type socksBind struct {
 	upstream string // host:port
 	user     string
 	pass     string
+	// WARP tells devices behind one address apart by these bytes; zeros = not used.
+	clientID [3]byte
 
 	mu    sync.Mutex
 	ctl   net.Conn     // TCP control connection; the association lives as long as it does
@@ -113,6 +115,7 @@ func (b *socksBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 				continue
 			}
 			sizes[0] = copy(bufs[0], payload)
+			b.unmark(bufs[0][:sizes[0]])
 			eps[0] = &lightEndpoint{dst: netip.AddrPortFrom(ip.Unmap(), sport)}
 			return 1, nil
 		}
@@ -136,11 +139,27 @@ func (b *socksBind) Send(bufs [][]byte, ep conn.Endpoint) error {
 		pkt := make([]byte, 0, len(hdr)+len(buf))
 		pkt = append(pkt, hdr...)
 		pkt = append(pkt, buf...)
+		b.mark(pkt[len(hdr):])
 		if _, err := udp.Write(pkt); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// mark puts the client id into the reserved bytes of a plain WireGuard packet
+// (type 1 to 4, three zeros). They are not covered by the packet's checks.
+func (b *socksBind) mark(p []byte) {
+	if b.clientID != [3]byte{} && len(p) >= 4 && p[0] >= 1 && p[0] <= 4 && p[1]|p[2]|p[3] == 0 {
+		copy(p[1:4], b.clientID[:])
+	}
+}
+
+// unmark clears them again: WireGuard reads type and reserved bytes as one number.
+func (b *socksBind) unmark(p []byte) {
+	if b.clientID != [3]byte{} && len(p) >= 4 && p[0] >= 1 && p[0] <= 4 {
+		p[1], p[2], p[3] = 0, 0, 0
+	}
 }
 
 func (b *socksBind) ParseEndpoint(s string) (conn.Endpoint, error) {
