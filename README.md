@@ -4,7 +4,7 @@ Android-приложение «одна кнопка» для Cloudflare WARP п
 
 Это неофициальное приложение. Оно не связано с Cloudflare; WARP – товарный знак Cloudflare. Пользуясь им, вы принимаете [условия Cloudflare WARP](https://www.cloudflare.com/application/terms/).
 
-Состояние: четвёртый этап, тестовые сборки. Они лежат в [Releases](https://github.com/the-martin-sash/WM-android/releases). Нужен Android 7 или новее.
+Скачать: [последняя стабильная версия](https://github.com/the-martin-sash/WM-android/releases/latest). Для современного телефона берите `arm64-v8a`, если не уверены – `universal`. Нужен Android 7 или новее. Тестовые сборки помечены в [Releases](https://github.com/the-martin-sash/WM-android/releases) как «Pre-release».
 
 ## Что уже работает
 
@@ -14,7 +14,7 @@ Android-приложение «одна кнопка» для Cloudflare WARP п
 - **Запасной аккаунт.** Создаётся через туннель после первого подключения. WM переходит на него, если основной перестал работать.
 - **Приложения.** Все через туннель, все кроме выбранных или только выбранные. Смена не рвёт туннель.
 - **Выход в интернет.** Обычный WARP даёт адрес страны, из которой вы подключились. WARP² (WARP внутри WARP) открывает второй туннель изнутри первого через публичный шлюз NAT64 за границей ([nat64.xyz](https://nat64.xyz)), и адрес становится оттуда; шлюз видит только зашифрованные пакеты. Сначала WM пробует быстрый выход: через шлюз делается только подключение по HTTP/3, а потом то же соединение переходит на ваш канал, и трафик идёт без крюка. Если перевести соединение не вышло, весь трафик идёт через шлюз. Обе идеи взяты из [Aether](https://github.com/CluvexStudio/Aether). Второй вариант – бесплатные серверы Opera внутри WARP: только TCP, без звонков.
-- **Торренты.** Программы, которые открывают magnet-ссылки, WM пускает мимо туннеля, и они показывают ваш настоящий IP. Выключается там же, целиком или для отдельной программы.
+- **Торренты.** Программы, которые открывают magnet-ссылки, WM пускает мимо туннеля, и они показывают ваш настоящий IP. Выключается в «Приложениях», целиком или для отдельной программы.
 - **Обновление.** Раз в день WM ищет новую версию на GitHub. Скачивает и ставит её только после вашего согласия, проверив SHA-256, ключ подписи и номер версии.
 - **Плитка и уведомление.** Включить и выключить WM можно из быстрых настроек.
 - **Обрыв.** Пока туннель восстанавливается, приложения ждут, и мимо него ничего не уходит. Переключателем на главном экране это можно отключить: тогда через 10 секунд интернет пойдёт напрямую. Чтобы защита действовала и тогда, когда WM остановлен, включите «Постоянную VPN» в настройках Android.
@@ -24,7 +24,6 @@ Android-приложение «одна кнопка» для Cloudflare WARP п
 - **Настройки.** SNI, обмен ключами (P-256 или X25519MLKEM768), повторное сканирование, журнал.
 - **Автозапуск** при включении телефона, если включить его в настройках.
 - **Ключ WARP+** для тех, у кого есть подписка.
-- **Новые версии.** Раз в день WM смотрит список выпусков на GitHub. Скачивание – на странице выпуска, сам WM ничего не устанавливает.
 
 ## Как устроено
 
@@ -36,7 +35,7 @@ Android-приложение «одна кнопка» для Cloudflare WARP п
 
 ## In English
 
-WM is an unofficial one-button Android client for Cloudflare WARP over MASQUE. It registers a free account, finds a working address, port and SNI with real tunnels, and says "Connected" only after a real request went through. Early test builds are in Releases.
+WM is an unofficial one-button Android client for Cloudflare WARP over MASQUE. It registers a free account, finds a working address, port and SNI with real tunnels, and says "Connected" only after a real request went through. It can also leave through another country (WARP inside WARP, or Opera). Stable versions and test builds (marked "Pre-release") are in [Releases](https://github.com/the-martin-sash/WM-android/releases).
 
 ## Поддержать
 
