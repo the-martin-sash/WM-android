@@ -233,8 +233,9 @@ tap "$(t 'О приложении' About)"; sleep 2; shot about
 adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
 ok "the About page names the developer" 'adb shell cat /sdcard/u.xml | grep -q the_martin'
 tap "$(t 'Поддержать через CloudTips' 'Support through CloudTips')"; sleep 4
-ok "the donation button opens the page" 'adb shell dumpsys activity activities | tee /tmp/act.txt | grep -q "https://pay.cloudtips.ru/"'
-grep -m3 -i "cloudtips\|VIEW" /tmp/act.txt
+shot donate
+adb logcat -d | grep "START u0.*VIEW" | tail -1 | cut -c1-250 | tee /tmp/view.txt # the browser may put its own first page in front
+ok "the donation button opens the page" 'grep -q "dat=https://pay.cloudtips.ru/" /tmp/view.txt'
 adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 2
 adb shell input keyevent BACK; sleep 1
 adb shell input keyevent BACK; sleep 1
