@@ -521,7 +521,7 @@ class WmService : VpnService() {
                 round.sleep(if (awake) 1_000 else 3_000)
                 watch.refresh()
                 val now = SystemClock.elapsedRealtime()
-                if (!t.core.alive) return "the tunnel stopped: ${t.core.lastLine()}"
+                if (!t.core.alive) return "usque stopped: ${t.core.lastLine()}"
                 if (!x.core.alive) return "the exit stopped: ${x.core.lastLine()}"
                 // usque restores short breaks itself
                 val lost = t.core.lostSince

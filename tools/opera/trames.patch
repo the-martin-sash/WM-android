@@ -35,18 +35,20 @@ index e965e9a..1bba8de 100644
  
  // prefixConn wraps a net.Conn with a replacement Reader so that bytes that were
 diff --git a/handler/socks.go b/handler/socks.go
-index 1240093..95728b6 100644
+index 1240093..66a6963 100644
 --- a/handler/socks.go
 +++ b/handler/socks.go
-@@ -6,6 +6,7 @@ import (
+@@ -6,7 +6,9 @@ import (
  	"io"
  	"log"
  	"net"
 +	"os"
  	"strings"
++	"time"
  
  	"github.com/Alexey71/opera-proxy/dialer"
-@@ -29,6 +30,10 @@ func NewSocksServer(dialer dialer.ContextDialer, logger *log.Logger) (*socks5.Se
+ 	"github.com/things-go/go-socks5"
+@@ -29,11 +31,20 @@ func NewSocksServer(dialer dialer.ContextDialer, logger *log.Logger) (*socks5.Se
  			return handleSocksConnect(ctx, writer, request, dialer)
  		}),
  	}
@@ -57,6 +59,16 @@ index 1240093..95728b6 100644
  	return socks5.NewServer(opts...), nil
  }
  
+ func handleSocksConnect(ctx context.Context, writer io.Writer, request *socks5.Request, upstream dialer.ContextDialer) error {
+ 	target, err := upstream.DialContext(ctx, "tcp", request.DestAddr.String())
++	// Trames: the free servers answer 5xx now and then; nothing has been sent yet
++	for i := 0; i < 2 && err != nil && strings.Contains(err.Error(), "bad response from upstream proxy server: 5"); i++ {
++		time.Sleep(300 * time.Millisecond)
++		target, err = upstream.DialContext(ctx, "tcp", request.DestAddr.String())
++	}
+ 	if err != nil {
+ 		reply := statute.RepHostUnreachable
+ 		msg := err.Error()
 diff --git a/main.go b/main.go
 index 396d9d2..4edcd75 100644
 --- a/main.go

@@ -281,7 +281,8 @@ for r in "$(t 'Opera, Европа' 'Opera, Europe')" "$(t 'Opera, Америк�
   go_out "$r" opera; wait_for ON 100 && { OP="$r"; break; }
 done
 ok "Opera inside WARP connects" '[ "$(state)" = ON ]'; sleep 8; shot on-opera
-O="$(trace "" 8)"; echo "$O" | grep -E "^(HTTP|ip|loc|warp)|nc:"
+# Opera's free servers refuse a connection now and then
+for i in 1 2 3; do O="$(trace "" 8)"; echo "$O" | grep -q "^ip=" && break; sleep 3; done; echo "$O" | grep -E "^(HTTP|ip|loc|warp)|nc:"
 ok "names and traffic go through Opera" 'echo "$O" | grep -q "^ip=77\.111\."'
 [ "$API" -ge 30 ] && ok "UDP does not leave past Opera" '[ "$(udp)" -lt 13 ]'
 if [ $ROOT = 1 ]; then
