@@ -127,7 +127,7 @@ fun main(args: Array<String>) {
                 n * 8_000 / (System.nanoTime() - start)
             }
         } catch (e: Exception) { println("        speed: ${e.message}"); 0L }
-        return "${x.country()} for Cloudflare, ${ask("api.country.is", "/")} for others, $speed Mbit/s from GitHub"
+        return "${x.place()} for Cloudflare, ${ask("api.country.is", "/")} for others, $speed Mbit/s from GitHub"
     }
     step("WARP inside WARP") {
         val (t, _) = Tunnel.open(env, account, ways[0], false, 12_000, cancel)
@@ -137,9 +137,32 @@ fun main(args: Array<String>) {
             // the machine is not in one of the gateways' countries every time, so two of them
             val got = listOf("NL", "FI").map { c ->
                 val (x, g) = Nat64.open(env, inner, t, c, cancel)
-                try { println("        ${g.country}: ${seen(x)}"); check(x.country() == g.country) { "${x.country()} instead of ${g.country}" }; g.country } finally { x.stop() }
+                try { println("        ${g.country}: ${seen(x)}"); x.place()?.country.let { c -> check(c == g.country) { "$c instead of ${g.country}" } }; g.country } finally { x.stop() }
             }
             got.joinToString()
+        } finally { t.stop() }
+    }
+    step("Quick exit: made through a gateway, then over our own line") {
+        val (t, _) = Tunnel.open(env, account, ways.first { !it.http2 }, false, 12_000, cancel)
+        try {
+            val other = reg.registerVia(Registrar.Road("our tunnel", WarpApi.HOST_NEW, Dialers.socks(t.socks)))
+            val home = t.place()
+            val ready = Nat64.alive(t, Nat64.GATEWAYS)
+            println("        we are at $home, gateways: $ready")
+            val got = ready.filter { a ->
+                try {
+                    Tunnel.openQuick(env, other, t, a.gateway, cancel).let { x ->
+                        try {
+                            println("        $a: ${seen(x)}")
+                            // does it live without the tunnel it was made in, and does the country stay?
+                            Thread.sleep(20_000)
+                            println("        $a: 20 s later ${x.place()}")
+                        } finally { x.stop() }
+                    }
+                    true
+                } catch (e: Exception) { println("        $a: ${e.message}"); false }
+            }
+            "works through ${got.ifEmpty { "none" }}"
         } finally { t.stop() }
     }
     step("Opera inside WARP") {

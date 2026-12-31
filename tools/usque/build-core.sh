@@ -23,6 +23,12 @@ perl -0pi -e 's/(\t\tlog\.Println\("Connected to MASQUE server"\)\n)/$1\t\tsetAc
 test "$(grep -c 'setActiveClose(func()' api/tunnel.go)" = 1
 perl -0pi -e 's/(\n(\t+)TunNet:     tunNet,\n)/$1$2ListenUDP:  tramesListenUDP(tunNet, localAddresses),\n/' cmd/socks.go
 test "$(grep -c 'tramesListenUDP(tunNet, localAddresses)' cmd/socks.go)" = 1
+# WM: a session made through a gateway abroad (see patch/wm_via.go.api)
+cp "$ROOT/tools/usque/patch/wm_via.go.api" api/wm_via.go
+marker='	var lastErr error'
+test "$(grep -cxF "$marker" api/masque.go)" = 1
+perl -0pi -e 's/(\n\tvar lastErr error\n)/\n\tif via != nil {\n\t\treturn connectVia(ctx, tlsConfig, quicConfig, template, additionalHeaders, quicEndpoint)\n\t}\n$1/' api/masque.go
+test "$(grep -c 'return connectVia(' api/masque.go)" = 1
 gofmt -l api cmd | (! grep .)
 export GOTOOLCHAIN=auto GOFLAGS=-mod=readonly
 go mod download

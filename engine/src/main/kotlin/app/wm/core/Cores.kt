@@ -120,8 +120,25 @@ class Core private constructor(private val name: String, private val process: Pr
 
 class CoreFailed(message: String, val rejected: Boolean) : Exception(message)
 
+/** What Cloudflare says about a visitor: the country of the address (null = not known) and the node, "HEL" say. */
+class Place(val country: String?, val node: String) {
+    override fun toString() = "${country ?: "?"}/${node.ifEmpty { "?" }}"
+
+    companion object {
+        /** From the text of /cdn-cgi/trace. */
+        fun of(trace: String?): Place? {
+            fun field(n: String) = trace?.lines()?.firstOrNull { it.startsWith("$n=") }?.substringAfter('=')?.trim()
+            return Place(field("loc")?.takeIf { Regex("[A-Z]{2}").matches(it) && it != "XX" }, field("colo") ?: return null)
+        }
+    }
+}
+
 /** A running tunnel with its SOCKS5 server; [ipv6]: our IPv6 address inside, blank = none. */
 class Tunnel(val way: Way, val socks: LocalSocks, val core: Core, val ipv6: String) {
+    /** Made through another tunnel, but goes its own way since. */
+    @Volatile var independent = false
+        internal set
+
     fun stop() = core.stop()
 
     companion object {
@@ -143,6 +160,29 @@ class Tunnel(val way: Way, val socks: LocalSocks, val core: Core, val ipv6: Stri
                     "Connected to MASQUE server", timeoutMs, cancel
                 )
             }
+        }
+
+        /**
+         * The quick exit: the session is made inside [link], through the gateway
+         * [g] abroad, and then goes on over our own line with the country it
+         * was made in (tools/usque/patch/wm_via.go.api). [account] is another
+         * one than the link's. No IPv6 for the apps: nobody has seen yet which
+         * country its addresses show.
+         */
+        fun openQuick(env: Env, account: Account, link: Tunnel, g: Nat64.Gateway, cancel: Cancel, socks: LocalSocks = Net.newSocks()): Tunnel {
+            val way = link.way
+            val config = env.secretFile(account.configFor(way))
+            val l = link.socks
+            val via = MiniJson.write(linkedMapOf(
+                "socks" to "${l.host}:${l.port}", "user" to l.username, "password" to l.password,
+                "gateway" to Nat64.embed(g, way.host), "ipv4" to account.ipv4
+            ))
+            return finish(config, way, socks, "", 12_000, cancel) {
+                Core.start(
+                    env, Core.USQUE, account.args(config.absolutePath, way, socks),
+                    mapOf("TRAMES_CLASSIC_KEX" to "1", "WM_VIA" to via), "Connected to MASQUE server", 24_000, cancel
+                )
+            }.first.also { it.independent = true }
         }
 
         /** The same over AmneziaWG; ready only after a completed handshake. [link]: another tunnel to run inside of. */
@@ -217,11 +257,8 @@ class Tunnel(val way: Way, val socks: LocalSocks, val core: Core, val ipv6: Stri
         return r.ok && r.body.orEmpty().lines().any { it.startsWith("ip=") && ':' in it.drop(3) }
     }
 
-    /** The country Cloudflare sees behind the address we go out with, two letters; null = not known. */
-    fun country(): String? {
-        val r = SocksCheck.check(socks.host, socks.port, socks.username, socks.password, 7_000, targetHost = "www.cloudflare.com", path = "/cdn-cgi/trace", readBody = true)
-        return r.body?.lines()?.firstOrNull { it.startsWith("loc=") }?.drop(4)?.trim()?.takeIf { Regex("[A-Z]{2}").matches(it) && it != "XX" }
-    }
+    /** Where Cloudflare sees the address we go out with, and which of its nodes answers; null = no answer. */
+    fun place(): Place? = Place.of(SocksCheck.check(socks.host, socks.port, socks.username, socks.password, 7_000, targetHost = "www.cloudflare.com", path = "/cdn-cgi/trace", readBody = true).body)
 
     /** Why the last [check] failed. */
     @Volatile var lastError = ""

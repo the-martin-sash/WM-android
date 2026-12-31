@@ -153,6 +153,13 @@ class WmService : VpnService() {
         private var lastScan = 0L
         private var lastNet = ""
         private var rejected = 0
+        /** The network where the quick exit did not work, and when. */
+        private var slowNet = ""
+        private var slowAt = 0L
+        /** What the sites see through the tunnel alone: our own country. */
+        private var home: Place? = null
+        /** The exit whose country has turned into our own. */
+        @Volatile private var turned: Tunnel? = null
         /** On AmneziaWG: when to look at MASQUE again, and what of it works. */
         @Volatile private var nextLook = 0L
         @Volatile private var better: Way? = null
@@ -442,6 +449,7 @@ class WmService : VpnService() {
         private fun hold(t: Tunnel): String {
             tunnel = t
             if (kind == Exit.CLOUDFLARE) return watch(t, t)
+            home = null
             while (true) {
                 val x = exit(t) ?: return "no answer through the tunnel (${t.lastError})"
                 val why = try { watch(t, x) } finally {
@@ -475,23 +483,75 @@ class WmService : VpnService() {
         }
 
         private fun openExit(t: Tunnel): Tunnel {
+            home = home ?: t.place()
             kind.opera?.let { return Tunnel.openOpera(env, it, t, round, socks).first }
-            val account = store.inner ?: Registrar(env, round).let { reg ->
-                fun road(host: String) = Registrar.Road("our tunnel, $host", host, Dialers.socks(t.socks))
-                try { reg.registerAwgVia(road(WarpApi.HOST_NEW)) } catch (e: Cancelled) { throw e } catch (_: Exception) { round.check(); reg.registerAwgVia(road(WarpApi.HOST_OLD)) }
-            }.also { store.inner = it; Wm.note("Account for WARP inside WARP: created") }
-            val (x, g) = Nat64.open(env, account, t, store.gateway, round, socks)
+            val ready = Nat64.alive(t, Nat64.order(store.gateway, home?.country))
+            round.check()
+            Wm.note("WARP inside WARP: we are at $home, gateways: ${ready.joinToString().ifEmpty { "none" }}")
+            quick(t, ready)?.let { return it }
+            val account = store.inner ?: register(t) { registerAwgVia(it) }.also { store.inner = it; Wm.note("Account for WARP inside WARP: created") }
+            val (x, g) = Nat64.open(env, account, t, store.gateway, round, socks, home?.country, ready)
             store.gateway = g.country
+            Wm.note("WARP inside WARP: all the traffic goes through the gateway in ${g.country}")
             return x
         }
 
-        /** Asks on a thread of its own which country the sites see. */
+        private fun <T> register(t: Tunnel, make: Registrar.(Registrar.Road) -> T): T {
+            val reg = Registrar(env, round)
+            fun road(host: String) = Registrar.Road("our tunnel, $host", host, Dialers.socks(t.socks))
+            return try { reg.make(road(WarpApi.HOST_NEW)) } catch (e: Cancelled) { throw e } catch (_: Exception) { round.check(); reg.make(road(WarpApi.HOST_OLD)) }
+        }
+
+        /** The quick exit, whose traffic makes no detour; null = it does not work here, for the next hour it is not tried again. */
+        private fun quick(t: Tunnel, ready: List<Nat64.Answer>): Tunnel? {
+            if (ready.isEmpty()) return null
+            if (!Nat64.quickPossible(t)) {
+                Wm.note("Quick exit: needs HTTP/3 over IPv4, here it is ${t.way.label}")
+                return null
+            }
+            val net = base?.key.orEmpty()
+            if (slowNet == net && SystemClock.elapsedRealtime() - slowAt < 3600_000) return null
+            val account = store.quick ?: try {
+                register(t) { registerVia(it) }.also { store.quick = it; Wm.note("Account for the quick exit: created") }
+            } catch (e: Cancelled) {
+                throw e
+            } catch (e: Exception) {
+                round.check()
+                Wm.note("Account for the quick exit: ${e.message}")
+                return null
+            }
+            val found = Nat64.openQuick(env, account, t, ready, home, round, socks)
+            if (found == null) { slowNet = net; slowAt = SystemClock.elapsedRealtime() } else store.gateway = found.second.country
+            return found?.first
+        }
+
+        /**
+         * Asks on a thread of its own which country the sites see. An exit is
+         * asked again and again: once it shows our own country, it is given up.
+         */
         private fun lookAtCountry(x: Tunnel) {
             val cancel = round
+            val exit = kind != Exit.CLOUDFLARE
             Thread({
-                val c = (0..2).firstNotNullOfOrNull { n -> if (n > 0) Thread.sleep(3_000); if (cancel.cancelled || !x.core.alive) null else x.country() } ?: return@Thread
-                Wm.note("Country of the exit: $c")
-                main.post { if (session === this && !cancel.cancelled && x.core.alive) Wm.state.value.let { if (it.stage == Stage.ON) Wm.set(it.copy(country = c)) } }
+                var first: String? = null
+                var shown: String? = null
+                var tries = 0
+                while (!cancel.cancelled && x.core.alive) {
+                    val c = x.place()?.country
+                    if (c != null && c != shown) {
+                        Wm.note("Country of the exit: $c")
+                        shown = c
+                        main.post { if (session === this && !cancel.cancelled && x.core.alive) Wm.state.value.let { if (it.stage == Stage.ON) Wm.set(it.copy(country = c)) } }
+                    }
+                    if (exit && c != null) {
+                        if (first != null && first != c && c == home?.country) { turned = x; return@Thread }
+                        if (first == null) first = c
+                    }
+                    if (first == null && (c != null || ++tries >= 3) && !exit) return@Thread
+                    try {
+                        Thread.sleep(if (c == null && tries < 3) 3_000 else if (power.isInteractive) 60_000 else 5 * 60_000)
+                    } catch (_: InterruptedException) { return@Thread }
+                }
             }, "wm-country").apply { isDaemon = true }.start()
         }
 
@@ -521,10 +581,11 @@ class WmService : VpnService() {
                 round.sleep(if (awake) 1_000 else 3_000)
                 watch.refresh()
                 val now = SystemClock.elapsedRealtime()
-                if (!t.core.alive) return "usque stopped: ${t.core.lastLine()}"
+                if (!x.independent && !t.core.alive) return "usque stopped: ${t.core.lastLine()}"
                 if (!x.core.alive) return "the exit stopped: ${x.core.lastLine()}"
+                if (turned === x) return "sites have begun to see our own country, ${home?.country}"
                 // usque restores short breaks itself
-                val lost = t.core.lostSince
+                val lost = if (x.independent) 0L else t.core.lostSince
                 if (lost != 0L && System.nanoTime() - lost > 6_000_000_000) return t.core.lastLine()
                 val (u, d) = Hev.traffic()
                 if (d > down) silentSince = 0 else if (u > up && silentSince == 0L) silentSince = now

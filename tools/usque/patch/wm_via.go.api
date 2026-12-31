@@ -1,0 +1,489 @@
+// WM patch: a MASQUE session that is made through a gateway abroad and then
+// goes on over our own line. Cloudflare gives a session the country it was
+// made from. The handshake goes through another tunnel (a SOCKS5 server with
+// UDP) to a public NAT64 gateway and from there to Cloudflare; after that the
+// same QUIC connection simply goes on from a socket of our own, as it does
+// when a phone gets another address. The idea is Aether's (--handshake-via,
+// github.com/CluvexStudio/Aether, AGPL-3.0); this code is not taken from it.
+//
+//	WM_VIA='{"socks":"127.0.0.1:1","user":"u","password":"p","gateway":"2a01:...","ipv4":"172.16.0.2"}'
+package api
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"math/rand/v2"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	connectip "github.com/Diniboy1123/connect-ip-go"
+	"github.com/quic-go/quic-go"
+	"github.com/quic-go/quic-go/http3"
+	"github.com/yosida95/uritemplate/v3"
+)
+
+type viaConfig struct {
+	Socks    string     `json:"socks"`
+	User     string     `json:"user"`
+	Password string     `json:"password"`
+	Gateway  netip.Addr `json:"gateway"` // Cloudflare's address behind the gateway
+	IPv4     netip.Addr `json:"ipv4"`    // our address in the tunnel
+}
+
+var (
+	via      *viaConfig
+	viaTried atomic.Bool
+	viaError atomic.Value
+)
+
+func init() {
+	text := os.Getenv("WM_VIA")
+	if text == "" {
+		return
+	}
+	via = new(viaConfig)
+	if err := json.Unmarshal([]byte(text), via); err != nil || !via.Gateway.IsValid() || !via.IPv4.Is4() {
+		log.Fatal("WM_VIA is not right")
+	}
+}
+
+const (
+	// what an IPv6 UDP packet may hold in the outer tunnel, whose MTU is 1280
+	viaMaxPacket = 1280 - 40 - 8
+	viaHandshake = 7 * time.Second
+	viaAnswer    = 2500 * time.Millisecond
+	viaMoves     = 2
+	viaMoved     = 1500 * time.Millisecond
+	viaGrow      = 4 * time.Second
+)
+
+// viaConn is a UDP socket whose packets go through the relay first and, after
+// move, straight to the peer. QUIC sees one socket and one peer all the time.
+type viaConn struct {
+	peer    *net.UDPAddr
+	control net.Conn     // the relay lives as long as this
+	relay   *net.UDPConn // to the SOCKS5 server
+	header  []byte
+	mu      sync.Mutex
+	direct  atomic.Pointer[net.UDPConn]
+	held    [][]byte
+	stop    atomic.Bool
+}
+
+func dialVia(ctx context.Context, v *viaConfig, peer *net.UDPAddr) (*viaConn, error) {
+	d := net.Dialer{Timeout: 3 * time.Second}
+	c, err := d.DialContext(ctx, "tcp", v.Socks)
+	if err != nil {
+		return nil, err
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			_ = c.Close()
+		}
+	}()
+	_ = c.SetDeadline(time.Now().Add(3 * time.Second))
+	ask := func(out []byte, in int) ([]byte, error) {
+		if _, err := c.Write(out); err != nil {
+			return nil, err
+		}
+		b := make([]byte, in)
+		_, err := io.ReadFull(c, b)
+		return b, err
+	}
+	if b, err := ask([]byte{5, 1, 2}, 2); err != nil || b[1] != 2 {
+		return nil, fmt.Errorf("relay: greeting refused: %v", err)
+	}
+	login := append([]byte{1, byte(len(v.User))}, v.User...)
+	login = append(append(login, byte(len(v.Password))), v.Password...)
+	if b, err := ask(login, 2); err != nil || b[1] != 0 {
+		return nil, fmt.Errorf("relay: login refused: %v", err)
+	}
+	b, err := ask([]byte{5, 3, 0, 1, 0, 0, 0, 0, 0, 0}, 4)
+	if err != nil || b[1] != 0 {
+		return nil, fmt.Errorf("relay: no UDP: %v", err)
+	}
+	size := 4
+	if b[3] == 4 {
+		size = 16
+	} else if b[3] != 1 {
+		return nil, errors.New("relay: strange address")
+	}
+	rest := make([]byte, size+2)
+	if _, err := io.ReadFull(c, rest); err != nil {
+		return nil, err
+	}
+	_ = c.SetDeadline(time.Time{})
+	at := &net.UDPAddr{IP: net.IP(rest[:size]), Port: int(binary.BigEndian.Uint16(rest[size:]))}
+	if at.IP.IsUnspecified() {
+		at.IP = c.RemoteAddr().(*net.TCPAddr).IP
+	}
+	relay, err := net.DialUDP("udp", nil, at)
+	if err != nil {
+		return nil, err
+	}
+	gw := v.Gateway.As16()
+	h := append([]byte{0, 0, 0, 4}, gw[:]...)
+	if v.Gateway.Is4() {
+		gw4 := v.Gateway.As4()
+		h = append([]byte{0, 0, 0, 1}, gw4[:]...)
+	}
+	h = binary.BigEndian.AppendUint16(h, uint16(peer.Port))
+	ok = true
+	return &viaConn{peer: peer, control: c, relay: relay, header: h}, nil
+}
+
+func (c *viaConn) WriteTo(b []byte, _ net.Addr) (int, error) {
+	if d := c.direct.Load(); d != nil {
+		return d.WriteToUDP(b, c.peer)
+	}
+	if len(b) > viaMaxPacket {
+		// QUIC is looking for a larger packet size; that is a question to
+		// our own line, so it waits for the move
+		c.mu.Lock()
+		if len(c.held) < 8 {
+			c.held = append(c.held, append([]byte(nil), b...))
+		}
+		c.mu.Unlock()
+		return len(b), nil
+	}
+	p := make([]byte, 0, len(c.header)+len(b))
+	if _, err := c.relay.Write(append(append(p, c.header...), b...)); err != nil {
+		return 0, err
+	}
+	return len(b), nil
+}
+
+func (c *viaConn) ReadFrom(b []byte) (int, net.Addr, error) {
+	for {
+		if c.stop.Load() {
+			return 0, nil, os.ErrDeadlineExceeded
+		}
+		if d := c.direct.Load(); d != nil {
+			n, from, err := d.ReadFromUDPAddrPort(b)
+			if err != nil {
+				if c.stop.Load() {
+					return 0, nil, os.ErrDeadlineExceeded
+				}
+				if c.direct.Load() != d {
+					continue // moved once more
+				}
+				return n, nil, err
+			}
+			if int(from.Port()) == c.peer.Port && c.peer.IP.Equal(from.Addr().Unmap().AsSlice()) {
+				return n, c.peer, nil
+			}
+			continue
+		}
+		buf := make([]byte, 2048)
+		n, err := c.relay.Read(buf)
+		if c.direct.Load() != nil || c.stop.Load() {
+			continue
+		}
+		if err != nil {
+			return 0, nil, err
+		}
+		// RSV RSV FRAG ATYP address port
+		if n < 4 || buf[2] != 0 {
+			continue
+		}
+		skip := map[byte]int{1: 10, 4: 22}[buf[3]]
+		if skip == 0 || n <= skip {
+			continue
+		}
+		return copy(b, buf[skip:n]), c.peer, nil
+	}
+}
+
+// move goes on from a new socket on our own line; the relay is not used any more.
+func (c *viaConn) move() error {
+	d, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero})
+	if err != nil {
+		return err
+	}
+	_ = d.SetReadBuffer(7 << 20)
+	_ = d.SetWriteBuffer(7 << 20)
+	if raw, err := d.SyscallConn(); err == nil {
+		_ = raw.Control(func(fd uintptr) {
+			const mtuDiscover, probe = 10, 3 // IP_MTU_DISCOVER, IP_PMTUDISC_PROBE
+			_ = syscall.SetsockoptInt(int(fd), syscall.IPPROTO_IP, mtuDiscover, probe)
+		})
+	}
+	old := c.direct.Swap(d)
+	if old != nil {
+		_ = old.Close()
+	} else {
+		_ = c.relay.SetReadDeadline(time.Now())
+		_ = c.control.Close()
+	}
+	c.mu.Lock()
+	held := c.held
+	c.held = nil
+	c.mu.Unlock()
+	for _, b := range held {
+		_, _ = d.WriteToUDP(b, c.peer)
+	}
+	return nil
+}
+
+func (c *viaConn) Close() error {
+	c.stop.Store(true)
+	_ = c.control.Close()
+	_ = c.relay.Close()
+	if d := c.direct.Load(); d != nil {
+		_ = d.Close()
+	}
+	return nil
+}
+
+func (c *viaConn) LocalAddr() net.Addr {
+	if d := c.direct.Load(); d != nil {
+		return d.LocalAddr()
+	}
+	return c.relay.LocalAddr()
+}
+
+// Only what quic-go needs to end its reading.
+func (c *viaConn) SetReadDeadline(t time.Time) error {
+	c.stop.Store(!t.IsZero())
+	if d := c.direct.Load(); d != nil {
+		return d.SetReadDeadline(t)
+	}
+	return c.relay.SetReadDeadline(t)
+}
+func (c *viaConn) SetDeadline(t time.Time) error      { return c.SetReadDeadline(t) }
+func (c *viaConn) SetWriteDeadline(_ time.Time) error { return nil }
+
+// quic-go looks for a larger packet size only on a socket it can set "do not fragment" on.
+func (c *viaConn) SyscallConn() (syscall.RawConn, error) { return c.relay.SyscallConn() }
+
+// viaQuery is a DNS question to 1.1.1.1 as an IPv4 packet of [size] bytes or less.
+func viaQuery(from netip.Addr, id uint16, size int) []byte {
+	dns := binary.BigEndian.AppendUint16(nil, id)
+	dns = append(dns, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1)
+	dns = append(dns, "\x0acloudflare\x03com\x00\x00\x01\x00\x01"...)
+	pad := max(0, size-28-len(dns)-15)
+	dns = append(dns, 0, 0, 41, 4, 0xd0, 0, 0, 0, 0) // OPT
+	dns = binary.BigEndian.AppendUint16(dns, uint16(4+pad))
+	dns = append(dns, 0, 12) // padding, RFC 7830
+	dns = binary.BigEndian.AppendUint16(dns, uint16(pad))
+	dns = append(dns, make([]byte, pad)...)
+
+	src, dst := from.As4(), [4]byte{1, 1, 1, 1}
+	p := []byte{0x45, 0, 0, 0, 0, 0, 0x40, 0, 64, 17, 0, 0}
+	binary.BigEndian.PutUint16(p[2:], uint16(28+len(dns)))
+	p = append(append(p, src[:]...), dst[:]...)
+	binary.BigEndian.PutUint16(p[10:], viaSum(p, 0))
+	udp := binary.BigEndian.AppendUint16(nil, uint16(20000+rand.IntN(30000)))
+	udp = append(udp, 0, 53)
+	udp = binary.BigEndian.AppendUint16(udp, uint16(8+len(dns)))
+	udp = append(append(udp, 0, 0), dns...)
+	sum := viaSum(udp, viaAdd(p[12:20])+17+uint32(len(udp)))
+	if sum == 0 {
+		sum = 0xffff
+	}
+	binary.BigEndian.PutUint16(udp[6:], sum)
+	return append(p, udp...)
+}
+
+func viaAdd(b []byte) (s uint32) {
+	for i := 0; i+1 < len(b); i += 2 {
+		s += uint32(b[i])<<8 | uint32(b[i+1])
+	}
+	if len(b)%2 == 1 {
+		s += uint32(b[len(b)-1]) << 8
+	}
+	return
+}
+
+func viaSum(b []byte, s uint32) uint16 {
+	for s += viaAdd(b); s > 0xffff; {
+		s = s>>16 + s&0xffff
+	}
+	return ^uint16(s)
+}
+
+func viaAnswerID(p []byte) (uint16, bool) {
+	if len(p) < 40 || p[0]>>4 != 4 || p[9] != 17 {
+		return 0, false
+	}
+	h := int(p[0]&15) * 4
+	if len(p) < h+10 || binary.BigEndian.Uint16(p[h:]) != 53 {
+		return 0, false
+	}
+	return binary.BigEndian.Uint16(p[h+8:]), true
+}
+
+// connectVia is asked once: when the session is lost the program ends, and WM
+// decides which way to take next.
+func connectVia(ctx context.Context, tlsConfig *tls.Config, quicConfig *quic.Config, template *uritemplate.Template, headers http.Header, endpoint *net.UDPAddr) (func(), *connectip.Conn, *http.Response, error) {
+	if viaTried.Swap(true) {
+		if why, _ := viaError.Load().(string); why != "" {
+			log.Fatalf("Quick exit failed: %s", why)
+		}
+		log.Fatal("Quick exit: the session is lost")
+	}
+	cleanup, ipConn, rsp, err := connectViaOnce(ctx, tlsConfig, quicConfig, template, headers, endpoint)
+	if err != nil {
+		viaError.Store(err.Error())
+	}
+	return cleanup, ipConn, rsp, err
+}
+
+func connectViaOnce(ctx context.Context, tlsConfig *tls.Config, quicConfig *quic.Config, template *uritemplate.Template, headers http.Header, endpoint *net.UDPAddr) (_ func(), _ *connectip.Conn, _ *http.Response, err error) {
+	if endpoint.IP.To4() == nil {
+		return nil, nil, nil, errors.New("needs an IPv4 address of Cloudflare")
+	}
+	c, err := dialVia(ctx, via, endpoint)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	qtr := &quic.Transport{Conn: c, ConnectionIDLength: 20}
+	tr := &http3.Transport{EnableDatagrams: true, AdditionalSettings: map[uint64]uint64{0x276: 1}, DisableCompression: true}
+	var conn *quic.Conn
+	cleanup := func() {
+		_ = tr.Close()
+		if conn != nil {
+			_ = conn.CloseWithError(0, "tunnel closed")
+		}
+		_ = qtr.Close()
+		_ = c.Close()
+	}
+	defer func() {
+		if err != nil {
+			cleanup()
+		}
+	}()
+
+	quicConfig = quicConfig.Clone()
+	quicConfig.InitialPacketSize = 1200
+	limited, cancel := context.WithTimeout(ctx, viaHandshake)
+	defer cancel()
+	conn, err = qtr.Dial(limited, endpoint, tlsConfig, quicConfig)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("no handshake through the gateway: %w", err)
+	}
+	if err = checkKeyExchange("HTTP/3", conn.ConnectionState().TLS); err != nil {
+		return nil, nil, nil, err
+	}
+	req, err := connectip.NewRequest(ctx, template)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	req.SetProtocol("cf-connect-ip")
+	req.SetIgnoreExtendedConnect(true)
+	for k, v := range headers {
+		req.Header()[k] = v
+	}
+	// Dial has no deadline of its own that would not end the session later
+	slow := time.AfterFunc(viaHandshake, func() { _ = conn.CloseWithError(0, "too slow") })
+	ipConn, rsp, err := connectip.NewClientConn(tr.NewClientConn(conn)).Dial(req)
+	slow.Stop()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	ipConn.SetAllowAnyRoute(true)
+	if rsp.StatusCode != 200 {
+		return cleanup, ipConn, rsp, nil
+	}
+
+	const before, after = 0x1001, 0x2001
+	answers := make(chan uint16, 16)
+	go func() {
+		for {
+			p, err := ipConn.ReadPacketZeroCopy()
+			if err != nil {
+				close(answers)
+				return
+			}
+			if id, ok := viaAnswerID(p); ok {
+				select {
+				case answers <- id:
+				default:
+				}
+				if id&0xf000 == after&0xf000 {
+					return // the next packets are the tunnel's own
+				}
+			}
+		}
+	}()
+	send := func(id uint16, size int) (fits bool, err error) {
+		q := viaQuery(via.IPv4, id, size)
+		buf := append(make([]byte, 1, 1+len(q)), q...)
+		icmp, err := ipConn.WritePacketBuffer(buf, 1, len(q))
+		return len(icmp) == 0, err
+	}
+	// asks until the answer with [id] is there
+	wait := func(id uint16, limit time.Duration) error {
+		end := time.After(limit)
+		again := time.NewTicker(300 * time.Millisecond)
+		defer again.Stop()
+		for {
+			if _, err := send(id, 0); err != nil {
+				return err
+			}
+		listen:
+			for {
+				select {
+				case got, ok := <-answers:
+					if !ok {
+						return errors.New("the session was closed")
+					}
+					if got == id {
+						return nil
+					}
+				case <-again.C:
+					break listen
+				case <-end:
+					return errors.New("no answer")
+				}
+			}
+		}
+	}
+	if err = wait(before, viaAnswer); err != nil {
+		return nil, nil, nil, fmt.Errorf("the gateway does not carry the tunnel: %w", err)
+	}
+	log.Println("Quick exit: made through the gateway, moving to our own line")
+	for i := 0; ; i++ {
+		if err = c.move(); err != nil {
+			return nil, nil, nil, err
+		}
+		if err = wait(after, viaMoved); err == nil {
+			break
+		}
+		if i+1 == viaMoves {
+			return nil, nil, nil, fmt.Errorf("did not move to our own line, the gateway may lead to another node of Cloudflare: %w", err)
+		}
+	}
+	// the tunnel's packets need larger ones than the gateway takes: QUIC finds
+	// the size itself, but only while something is sent
+	start := time.Now()
+	for {
+		fits, err := send(after, 1280)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if fits {
+			break
+		}
+		if time.Since(start) > viaGrow {
+			return nil, nil, nil, errors.New("moved, but large packets do not get through")
+		}
+		_, _ = send(after, 0)
+		time.Sleep(50 * time.Millisecond)
+	}
+	log.Printf("Quick exit: moved, full packets after %d ms", time.Since(start).Milliseconds())
+	return cleanup, ipConn, rsp, nil
+}

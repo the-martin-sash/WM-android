@@ -276,7 +276,8 @@ W="$(where)"; say "sites see $W"
 ok "the country is another one" '[ -n "$W" ] && [ "$W" != "$HOME_" ]'
 [ "$API" -ge 30 ] && ok "UDP goes through it" '[ "$(udp)" -gt 30 ]'
 if [ $ROOT = 1 ]; then
-  adb shell 'su 0 kill -9 $(pidof libawg.so)'; sleep 3
+  # the exit is either AmneziaWG's program or the usque that was started with WM_VIA
+  adb shell 'su 0 sh -c "for p in \$(pidof libawg.so) \$(grep -l WM_VIA /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3); do kill -9 \$p; done"'; sleep 3
   ok "a killed exit comes back" 'wait_for ON 90'; sleep 2
   ok "still abroad" '[ "$(where)" = "$W" ]'
 fi

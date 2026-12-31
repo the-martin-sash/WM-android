@@ -51,6 +51,10 @@ class Store(context: Context) {
     var exit: Exit
         get() = p.getString("exit", null).let { s -> Exit.entries.firstOrNull { it.name == s } ?: if (s == "ASIA") Exit.EUROPE else Exit.CLOUDFLARE }
         set(v) = p.edit { putString("exit", v.name) }
+    /** The MASQUE device for the quick exit. */
+    var quick: Account?
+        get() = p.getString("quick", null)?.let { Vault.open(it) }?.let { Account.parseOrNull(it) }
+        set(v) = p.edit(commit = true) { if (v == null) remove("quick") else putString("quick", Vault.seal(v.toText())) }
     /** The country of the gateway that worked last for WARP inside WARP. */
     var gateway: String?
         get() = p.getString("gateway", null)
@@ -80,6 +84,7 @@ class Store(context: Context) {
         spare = null
         awg = null
         inner = null
+        quick = null
         spareTriedAt = 0
     }
 
