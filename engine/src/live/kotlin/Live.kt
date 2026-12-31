@@ -149,21 +149,14 @@ fun main(args: Array<String>) {
             val home = t.place()
             val ready = Nat64.alive(t, Nat64.GATEWAYS)
             println("        we are at $home, gateways: $ready")
+            println("        the ordinary tunnel: ${probe(t)}")
             val got = ready.filter { a ->
                 try {
                     Tunnel.openQuick(env, other, t, a.gateway, cancel).let { x ->
                         try {
-                            val from = System.nanoTime()
-                            fun look(n: String) {
-                                fun one(host: String, path: String, site: String = host) = SocksCheck.check(x.socks.host, x.socks.port, x.socks.username, x.socks.password, 4_000, targetHost = host, path = path, readBody = true, site = site)
-                                    .let { r -> if (r.ok) "${r.latencyMs}" + (Place.of(r.body)?.let { p -> " $p" } ?: "") else "${r.error}" }
-                                println("        $a, ${(System.nanoTime() - from) / 1_000_000_000} s, $n: trace ${one("www.cloudflare.com", "/cdn-cgi/trace")}; by address ${one("1.1.1.1", "/cdn-cgi/trace", "www.cloudflare.com")}; cp ${one("cp.cloudflare.com", "/")}; google ${one("www.gstatic.com", "/generate_204")}; ${x.core.alive}, ${x.core.lastLine()}")
-                            }
-                            look("start"); look("again")
-                            Thread.sleep(8_000); look("after a pause")
-                            println("        $a: ${seen(x)}")
-                            look("after the load")
-                            Thread.sleep(20_000); look("20 s later")
+                            println("        $a, moved: ${probe(x)}")
+                            Thread.sleep(3_000)
+                            println("        $a, again: ${probe(x)}")
                         } finally { x.stop() }
                     }
                     true
@@ -194,6 +187,21 @@ fun main(args: Array<String>) {
     println(if (bad == 0) "all passed" else "$bad failed")
     System.exit(if (bad == 0) 0 else 1)
 }
+
+/** Which sites answer through [x]: by name, by IPv4, by IPv6. */
+private fun probe(x: Tunnel): String = listOf(
+    Triple("www.cloudflare.com", "", "/cdn-cgi/trace"), Triple("www.cloudflare.com", "104.16.123.96", "/cdn-cgi/trace"),
+    Triple("www.cloudflare.com", "104.16.124.96", "/cdn-cgi/trace"), Triple("www.cloudflare.com", "2606:4700::6810:7b60", "/cdn-cgi/trace"),
+    Triple("speed.cloudflare.com", "", "/cdn-cgi/trace"), Triple("cloudflare-dns.com", "1.0.0.1", "/cdn-cgi/trace"), Triple("cp.cloudflare.com", "", "/"),
+    Triple("discord.com", "", "/cdn-cgi/trace"), Triple("api.country.is", "", "/"), Triple("www.gstatic.com", "", "/generate_204"),
+    Triple("ident.me", "", "/"), Triple("api.ipify.org", "", "/"), Triple("ifconfig.co", "", "/country-iso"), Triple("ipinfo.io", "", "/country"), Triple("ip-api.com", "", "/line/?fields=countryCode,query"), Triple("checkip.amazonaws.com", "", "/")
+).map { (site, at, path) ->
+    val out = java.util.concurrent.FutureTask {
+        val r = SocksCheck.check(x.socks.host, x.socks.port, x.socks.username, x.socks.password, 6_000, targetHost = at.ifEmpty { site }, path = path, readBody = true, site = site)
+        "\n            $site $at: " + (if (r.ok) "${r.latencyMs} ms" else "${r.error}") + " " + (Place.of(r.body)?.let { p -> "$p " + r.body.orEmpty().lines().filter { it.startsWith("ip=") || it.startsWith("warp=") } } ?: r.body.orEmpty().trim().replace("\n", " ").take(60))
+    }
+    Thread(out).start(); out
+}.joinToString("") { it.get() }
 
 /** Everything over IPv6 only: registration, both transports, AmneziaWG. */
 private fun overIpv6(env: Env, cancel: Cancel) {
