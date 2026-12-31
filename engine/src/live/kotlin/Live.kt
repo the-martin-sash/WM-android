@@ -139,12 +139,6 @@ fun main(args: Array<String>) {
                 val (x, g) = Nat64.open(env, inner, t, c, cancel)
                 try { println("        ${g.country}: ${seen(x)}"); check(x.country() == g.country) { "${x.country()} instead of ${g.country}" }; g.country } finally { x.stop() }
             }
-            for (mtu in listOf(1200, 1120, 1200)) for (g in Nat64.GATEWAYS.filter { it.country in listOf("NL", "GB", "FI", "US") }) try {
-                Awg.innerMtu = mtu
-                val x = Tunnel.openAwg(env, inner, Nat64.way(g), 7_000, cancel, link = t.socks).first
-                try { println("        measure mtu $mtu ${g.country} ${g.prefix} check ${(1..3).map { x.check(5_000) }} ${seen(x)}") } finally { x.stop() }
-            } catch (e: Exception) { println("        measure mtu $mtu ${g.country} ${g.prefix} ${e.message}") }
-            Awg.innerMtu = 1200
             got.joinToString()
         } finally { t.stop() }
     }

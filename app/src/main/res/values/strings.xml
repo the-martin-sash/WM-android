@@ -214,7 +214,7 @@
     <string name="exit_cf">Cloudflare</string>
     <string name="exit_cf_note">The quickest. Usually an address of your own country</string>
     <string name="exit_warp">WARP inside WARP</string>
-    <string name="exit_warp_note">Usually the Netherlands or Finland. Calls work</string>
+    <string name="exit_warp_note">Usually Finland or Britain. Calls work</string>
     <string name="exit_eu">Opera, Europe</string>
     <string name="exit_am">Opera, America</string>
     <string name="exit_as">Opera, Asia</string>

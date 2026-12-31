@@ -15,11 +15,11 @@ object Nat64 {
     /** [prefix]: the first 96 bits as text, ready to take the IPv4 address behind them. */
     class Gateway(val country: String, val prefix: String)
 
-    /** Public gateways, see nat64.xyz. */
+    /** Public gateways, see nat64.xyz. In December 2026 Finland and Britain carried 35 to 55 Mbit/s, the Netherlands 3 to 14. */
     val GATEWAYS = listOf(
-        Gateway("NL", "2a00:1098:2b::1:"),
-        Gateway("GB", "2a00:1098:2c::5:"),
         Gateway("FI", "2a01:4f9:c010:3f02:64::"),
+        Gateway("GB", "2a00:1098:2c::5:"),
+        Gateway("NL", "2a00:1098:2b::1:"),
         Gateway("DE", "2a01:4f8:c2c:123f:64::"),
         Gateway("DE", "2001:67c:2960:6464::"),
         Gateway("US", "2602:fc59:11:64::"),

@@ -80,15 +80,13 @@ object Awg {
         // IPv6 needs packets of 1280 bytes, there is no room for them inside another tunnel
         "addresses" to if (link == null) a.addresses else a.addresses.filter { ':' !in it }, "dns" to Account.DNS,
         // Inside another tunnel there is nobody to hide from, and the packets have to fit into its 1280 bytes
-        "mtu" to if (link == null) 1280 else innerMtu, "awg" to if (link == null) disguise(way.sni) else emptyMap(),
+        "mtu" to if (link == null) 1280 else 1200, "awg" to if (link == null) disguise(way.sni) else emptyMap(),
         "client_id" to if (link == null) "" else a.clientId,
         "upstream" to link?.let { linkedMapOf("address" to "${it.host}:${it.port}", "username" to it.username, "password" to it.password) },
         "peer" to linkedMapOf("public_key" to a.peerKey, "endpoint" to way.endpoint, "keepalive" to "25"),
         "socks" to linkedMapOf("listen" to "${socks.host}:${socks.port}", "username" to socks.username, "password" to socks.password),
         "log_level" to "error", "handshake_timeout_ms" to handshakeMs
     ))
-
-    @Volatile var innerMtu = 1200
 
     /** A WireGuard key pair, private and public, made by the helper. */
     fun newKeys(env: Env): Pair<String, String> {

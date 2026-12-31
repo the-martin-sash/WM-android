@@ -213,7 +213,7 @@
     <string name="exit_cf">Cloudflare</string>
     <string name="exit_cf_note">Самый быстрый. Адрес обычно вашей же страны</string>
     <string name="exit_warp">WARP внутри WARP</string>
-    <string name="exit_warp_note">Обычно Нидерланды или Финляндия. Звонки работают</string>
+    <string name="exit_warp_note">Обычно Финляндия или Великобритания. Звонки работают</string>
     <string name="exit_eu">Opera, Европа</string>
     <string name="exit_am">Opera, Америка</string>
     <string name="exit_as">Opera, Азия</string>
