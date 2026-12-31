@@ -11,6 +11,7 @@ ok() { if eval "$2"; then say "ok    $1"; else say "FAIL  $1"; bad=1; fi; }
 shot() { N=$((N+1)); adb exec-out screencap -p > "$OUT/$(printf %02d $N)-$1.png"; }
 state() { adb shell dumpsys activity service $P/.WmService | tr -d '\r' | sed -n 's/^ *stage=//p' | head -1; }
 log() { adb shell dumpsys activity service $P/.WmService | tr -d '\r' | sed -n '/stage=/,$p'; }
+chosen() { log | sed -n "s/^ *exit=\([A-Z]*\) .*/\1/p"; } # reads to the end: a pipe cut short counts as a failure here
 wait_for() { # stages seconds
   for i in $(seq 1 $(($2 * 2))); do s="$(state)"; for w in $1; do [ "$s" = "$w" ] && return 0; done; sleep 0.4; done
   say "waited for '$1', it is '$(state)'"; return 1
@@ -320,8 +321,8 @@ else
   go_out WARP
 fi
 # the exit may come back in the very second of the tap: then the button is gone, and the switch is there
-wait_for ON 60; log | grep -q "^ *exit=CLOUDFLARE" || go_out WARP
-ok "back to Cloudflare" 'wait_for ON 60 && log | grep -q "^ *exit=CLOUDFLARE"'; sleep 2
+wait_for ON 60; [ "$(chosen)" = CLOUDFLARE ] || go_out WARP
+ok "back to Cloudflare" 'wait_for ON 60 && [ "$(chosen)" = CLOUDFLARE ]'; sleep 2
 ok "at home again" '[ "$(where)" = "$HOME_" ]'
 [ "$API" -ge 30 ] && ok "IPv6 is back" 'trace6 | grep -q "warp=on"'
 log | tail -25
