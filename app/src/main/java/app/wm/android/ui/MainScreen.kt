@@ -41,6 +41,7 @@ import app.wm.android.Stage
 import app.wm.android.UiState
 import app.wm.android.WmService
 import app.wm.android.Wm
+import app.wm.core.Exit
 import kotlinx.coroutines.delay
 
 private const val TERMS = "https://www.cloudflare.com/application/terms/"
@@ -49,7 +50,7 @@ private const val TERMS = "https://www.cloudflare.com/application/terms/"
 fun MainScreen(
     s: UiState, firstRun: Boolean, apps: String, pause: Boolean, update: String?, onUpdate: () -> Unit,
     onPress: () -> Unit, onSettings: () -> Unit, onImport: () -> Unit, onApps: () -> Unit, onPause: (Boolean) -> Unit, onAuto: () -> Unit,
-    exit: String, onExit: () -> Unit, onCloudflare: () -> Unit
+    exit: Exit, onExit: (Exit) -> Unit, onDonate: () -> Unit
 ) {
     val on = s.stage == Stage.ON
     val back by animateColorAsState(
@@ -73,6 +74,10 @@ fun MainScreen(
                     if (update != null) Text(
                         stringResource(R.string.update_out, update), Modifier.clickable(role = Role.Button, onClick = onUpdate).heightIn(min = 48.dp).wrapContentHeight(),
                         ink, style = Strong.copy(fontSize = 16.sp, textDecoration = TextDecoration.Underline)
+                    ) else Text(
+                        stringResource(R.string.donate_short), Modifier.clip(RoundedCornerShape(24.dp)).border(2.dp, ink, RoundedCornerShape(24.dp))
+                            .clickable(role = Role.Button, onClick = onDonate).heightIn(min = 48.dp).padding(horizontal = 20.dp).wrapContentHeight(),
+                        ink, style = Strong.copy(fontSize = 16.sp)
                     )
                 }
                 IconButton(onSettings, Modifier.size(48.dp)) {
@@ -87,14 +92,17 @@ fun MainScreen(
                 Text(title, color = ink, style = Title, textAlign = TextAlign.Center)
                 Text(text, color = ink, style = Body, textAlign = TextAlign.Center)
             }
-            LogoButton(s.stage, disc, mark, (full - 576.dp).coerceIn(150.dp, 240.dp), onPress)
+            LogoButton(s.stage, disc, mark, (full - 588.dp).coerceIn(150.dp, 240.dp), onPress)
             Column(
-                Modifier.padding(horizontal = 28.dp).fillMaxWidth().heightIn(min = 146.dp),
+                Modifier.padding(horizontal = 28.dp).fillMaxWidth().heightIn(min = 214.dp),
                 Arrangement.spacedBy(14.dp, Alignment.Bottom), Alignment.CenterHorizontally
-            ) { Below(s, ink, firstRun, onImport, onAuto, onCloudflare) }
+            ) {
+                Below(s, ink, firstRun, onImport, onAuto) { onExit(Exit.CLOUDFLARE) }
+                // not before the first connection: that one needs no choice
+                if (s.stage == Stage.ON || s.stage == Stage.OFF && !firstRun) ExitSwitch(exit, s.country, ink, back, onExit)
+            }
             Column(Modifier.padding(horizontal = 28.dp).padding(top = 8.dp, bottom = 12.dp)) {
                 Link(stringResource(R.string.apps), apps, ink, onApps)
-                Link(stringResource(R.string.exit), exit, ink, onExit)
                 Row(
                     Modifier.fillMaxWidth().toggleable(pause, role = Role.Switch, onValueChange = onPause).heightIn(min = 56.dp),
                     Arrangement.spacedBy(16.dp), Alignment.CenterVertically

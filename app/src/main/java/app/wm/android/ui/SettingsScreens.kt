@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-enum class Screen { MAIN, SETTINGS, SNI, KEYS, LOG, ABOUT, APPS, PROTOCOL, ADDRESS, SCANNER, LICENSE, UPDATE, EXIT }
+enum class Screen { MAIN, SETTINGS, SNI, KEYS, LOG, ABOUT, APPS, PROTOCOL, ADDRESS, SCANNER, LICENSE, UPDATE }
 
 @Composable
 internal fun Page(title: String, back: () -> Unit, bottom: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
@@ -310,10 +310,16 @@ fun LogScreen(back: () -> Unit) {
 @Composable
 fun AboutScreen(back: () -> Unit) {
     val c = LocalContext.current
-    Page(stringResource(R.string.set_about), back) {
+    Page(stringResource(R.string.set_about), back, {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(stringResource(R.string.donate_text), color = Ink, style = Body.copy(fontSize = 16.sp))
+            BigButton(stringResource(R.string.donate), outlined = true) { donate(c) }
+        }
+    }) {
         Text("WM (Warp Masque) ${BuildConfig.VERSION_NAME}", color = Ink, style = Strong)
         Text(stringResource(R.string.about_author), Modifier.padding(top = 4.dp), Ink, style = Body.copy(fontSize = 16.sp))
         Text(stringResource(R.string.about_text), Modifier.padding(vertical = 12.dp), Ink, style = Body.copy(fontSize = 16.sp))
+        Text(stringResource(R.string.about_exits), Modifier.padding(bottom = 12.dp), Ink, style = Body.copy(fontSize = 16.sp))
         fun link(url: String): () -> Unit = { try { c.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) } catch (_: Exception) {} }
         Item(stringResource(R.string.about_source), "GitHub", onClick = link("https://github.com/the-martin-sash/WM-android"))
         Item("Trames", stringResource(R.string.about_base), onClick = link("https://github.com/the-martin-sash/Trames"))

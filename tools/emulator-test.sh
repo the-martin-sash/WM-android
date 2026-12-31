@@ -232,6 +232,9 @@ ok "looks for a new version" 'adb shell cat /sdcard/u.xml | grep -qE "самая
 tap "$(t 'О приложении' About)"; sleep 2; shot about
 adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
 ok "the About page names the developer" 'adb shell cat /sdcard/u.xml | grep -q the_martin'
+tap "$(t 'Поддержать через CloudTips' 'Support through CloudTips')"; sleep 4
+ok "the donation button opens the page" 'adb shell dumpsys activity activities | grep -q "pay.cloudtips.ru/p/0088c427"'
+adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 2
 adb shell input keyevent BACK; sleep 1
 adb shell input keyevent BACK; sleep 1
 tap "$(t Подключиться Connect)"; wait_for ON 60; log > "$OUT/log2.txt"
@@ -260,14 +263,12 @@ udp() { # bytes of the answer to a DNS question asked over UDP by another app
   # nc does not end by itself here; what has come by then is counted
   timeout 12 adb shell "(printf '\\022\\064\\001\\000\\000\\001\\000\\000\\000\\000\\000\\000\\007example\\003com\\000\\000\\001\\000\\001'; sleep 3) | timeout 5 nc -u 9.9.9.9 53 | wc -c" 2>/dev/null | tr -d '\r '
 }
-go_out() { # name of the choice, name for the screenshot
-  tap "$(t 'Выход в интернет' 'Way out to the internet')"; sleep 1; tap "$1"; sleep 1; shot "exit-$2"
-  tap "$(t 'Сохранить и проверить' 'Save and check')"; sleep 2
-}
+go_out() { tap "$1"; sleep 2; } # a part of the switch on the main screen; the tunnel is renewed at once
 adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 3
 [ "$(state)" = ON ] || adb shell input tap $LOGO
 wait_for ON 90; sleep 2; HOME_="$(where)"; say "at home: $HOME_, UDP: $(udp)"
-go_out "$(t 'WARP внутри WARP' 'WARP inside WARP')" warp
+shot exit-home
+go_out WARP2
 ok "WARP inside WARP connects" 'wait_for ON 120'; sleep 6; shot on-warp
 W="$(where)"; say "sites see $W"
 ok "the country is another one" '[ -n "$W" ] && [ "$W" != "$HOME_" ]'
@@ -277,23 +278,25 @@ if [ $ROOT = 1 ]; then
   ok "a killed exit comes back" 'wait_for ON 90'; sleep 2
   ok "still abroad" '[ "$(where)" = "$W" ]'
 fi
-for r in "$(t 'Opera, Европа' 'Opera, Europe')" "$(t 'Opera, Америка' 'Opera, America')"; do
-  go_out "$r" opera; wait_for ON 100 && { OP="$r"; break; }
-done
+go_out Opera; wait_for ON 100 || { go_out WARP2; }
 ok "Opera inside WARP connects" '[ "$(state)" = ON ]'; sleep 8; shot on-opera
 # Opera's free servers refuse a connection now and then
 for i in 1 2 3; do O="$(trace "" 8)"; echo "$O" | grep -q "^ip=" && break; sleep 3; done; echo "$O" | grep -E "^(HTTP|ip|loc|warp)|nc:"
 ok "names and traffic go through Opera" 'echo "$O" | grep -q "^ip=77\.111\."'
 [ "$API" -ge 30 ] && ok "UDP does not leave past Opera" '[ "$(udp)" -lt 13 ]'
+adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
+tap "$(adb shell cat /sdcard/u.xml | grep -oE 'text="(Европа|Europe)\. [^"]*"' | head -1 | cut -d'"' -f2)"; sleep 2; shot opera-region
+tap "$(t Америка America)"; sleep 2
+ok "Opera moves to America" 'wait_for ON 100 && sleep 3 && [ "$(where)" = US ]'
 if [ $ROOT = 1 ]; then
   LIB="$(adb shell pm path $P | tr -d '\r' | sed -n 's/^package:\(.*\)\/base.apk$/\1/p' | head -1)/lib/x86_64/libopera.so"
   adb shell su 0 chmod 000 "$LIB"; adb shell 'su 0 kill -9 $(pidof libopera.so)'
   ok "tells that the exit is gone" 'wait_for NOEXIT 60'; sleep 2; shot noexit
   ok "nothing goes around it meanwhile" '! trace | grep -q "^ip="'
   adb shell su 0 chmod 755 "$LIB"
-  tap "$(t 'Выйти через Cloudflare' 'Go out through Cloudflare')"; sleep 2
+  tap "$(t 'Вернуться на WARP' 'Go back to WARP')"; sleep 2
 else
-  go_out Cloudflare cf
+  go_out WARP
 fi
 ok "back to Cloudflare" 'wait_for ON 60'; sleep 2
 ok "at home again" '[ "$(where)" = "$HOME_" ]'

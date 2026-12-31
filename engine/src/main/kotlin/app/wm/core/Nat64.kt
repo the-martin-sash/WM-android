@@ -1,7 +1,7 @@
 package app.wm.core
 
 /** Where the traffic leaves for the internet once it is through the tunnel; [opera]: Opera's name of the region. */
-enum class Exit(val opera: String? = null) { CLOUDFLARE, WARP, EUROPE("EU"), AMERICA("AM"), ASIA("AS") }
+enum class Exit(val opera: String? = null) { CLOUDFLARE, WARP, EUROPE("EU"), AMERICA("AM") }
 
 /**
  * WARP inside WARP. Cloudflare gives an address of the country a device

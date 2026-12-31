@@ -74,6 +74,13 @@ class MainActivity : ComponentActivity() {
                 hasAccount = store.account != null
                 if (state.stage == Stage.ON) askOnce()
             }
+            var exit by remember { mutableStateOf(store.exit) }
+            // when WM is on, the tunnel is renewed at once
+            fun go(e: Exit) {
+                exit = e
+                store.exit = e
+                if (Wm.state.value.stage != Stage.OFF) connect()
+            }
             fun leaveApps() {
                 screen = Screen.MAIN
                 Wm.send(this, WmService.APPS)
@@ -93,18 +100,17 @@ class MainActivity : ComponentActivity() {
                 when (screen) {
                     Screen.APPS -> leaveApps()
                     Screen.UPDATE -> leaveUpdate()
-                    else -> screen = if (screen == Screen.SETTINGS || screen == Screen.EXIT) Screen.MAIN else Screen.SETTINGS
+                    else -> screen = if (screen == Screen.SETTINGS) Screen.MAIN else Screen.SETTINGS
                 }
             }
             WmTheme {
                 when (screen) {
                     Screen.MAIN -> MainScreen(
                         state, !hasAccount, appsSummary(remember(screen, resumed, state.stage) { AppsRule.of(this, store) }), pause, found?.name?.takeIf { it != skipped }, { openUpdate(Screen.MAIN) }, ::press, { screen = Screen.SETTINGS }, ::pickFile,
-                        onApps = { screen = Screen.APPS }, exit = exitSummary(remember(screen, state.stage) { store.exit }, state.country), onExit = { screen = Screen.EXIT }, onPause = { pause = it; store.pause = it },
-                        onAuto = { store.backToAuto(); connect() }, onCloudflare = { store.exit = Exit.CLOUDFLARE; connect() }
+                        onApps = { screen = Screen.APPS }, exit = exit, onExit = ::go, onPause = { pause = it; store.pause = it },
+                        onAuto = { store.backToAuto(); connect() }, onDonate = { donate(this) }
                     )
                     Screen.APPS -> AppsScreen(store, ::leaveApps)
-                    Screen.EXIT -> ExitScreen(store, { screen = Screen.MAIN }) { screen = Screen.MAIN; connect() }
                     Screen.UPDATE -> found?.let { u ->
                         UpdateScreen(u, step, allow, state.stage != Stage.OFF, ::leaveUpdate, { update(u) }) {
                             store.skipped = u.name

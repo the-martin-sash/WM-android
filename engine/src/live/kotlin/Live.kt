@@ -146,7 +146,7 @@ fun main(args: Array<String>) {
         val (t, _) = Tunnel.open(env, account, ways[0], false, 12_000, cancel)
         try {
             // free servers, one region or another may be down
-            val got = listOf("EU", "AM", "AS").filter { r ->
+            val got = listOf("EU", "AM").filter { r ->
                 try { Tunnel.openOpera(env, r, t, cancel).first.let { x -> try { println("        $r: ${seen(x)}") } finally { x.stop() } }; true } catch (e: Exception) { println("        $r: ${e.message}"); false }
             }
             check(got.isNotEmpty()) { "no region works" }

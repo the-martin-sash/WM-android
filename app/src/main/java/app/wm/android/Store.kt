@@ -49,7 +49,7 @@ class Store(context: Context) {
         get() = p.getString("inner", null)?.let { Vault.open(it) }?.let { AwgAccount.parseOrNull(it) }
         set(v) = p.edit(commit = true) { if (v == null) remove("inner") else putString("inner", Vault.seal(v.toText())) }
     var exit: Exit
-        get() = Exit.entries.firstOrNull { it.name == p.getString("exit", null) } ?: Exit.CLOUDFLARE
+        get() = p.getString("exit", null).let { s -> Exit.entries.firstOrNull { it.name == s } ?: if (s == "ASIA") Exit.EUROPE else Exit.CLOUDFLARE }
         set(v) = p.edit { putString("exit", v.name) }
     /** The country of the gateway that worked last for WARP inside WARP. */
     var gateway: String?
