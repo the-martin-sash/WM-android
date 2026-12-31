@@ -226,4 +226,5 @@
     <string name="donate">Support through CloudTips</string>
     <string name="donate_text">WM is free and has no ads. If it helps you, you can support the developer.</string>
     <string name="about_exits">WARP² opens a second tunnel through free public gateways abroad, which see only encrypted packets. The Opera mode uses its free servers.</string>
+    <string name="exit_warp_spoken">WARP squared</string>
 </resources>

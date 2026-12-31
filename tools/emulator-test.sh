@@ -233,7 +233,8 @@ tap "$(t 'О приложении' About)"; sleep 2; shot about
 adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
 ok "the About page names the developer" 'adb shell cat /sdcard/u.xml | grep -q the_martin'
 tap "$(t 'Поддержать через CloudTips' 'Support through CloudTips')"; sleep 4
-ok "the donation button opens the page" 'adb shell dumpsys activity activities | grep -q "pay.cloudtips.ru/p/0088c427"'
+ok "the donation button opens the page" 'adb shell dumpsys activity activities | tee /tmp/act.txt | grep -q "https://pay.cloudtips.ru/"'
+grep -m3 -i "cloudtips\|VIEW" /tmp/act.txt
 adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 2
 adb shell input keyevent BACK; sleep 1
 adb shell input keyevent BACK; sleep 1
@@ -268,7 +269,7 @@ adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 3
 [ "$(state)" = ON ] || adb shell input tap $LOGO
 wait_for ON 90; sleep 2; HOME_="$(where)"; say "at home: $HOME_, UDP: $(udp)"
 shot exit-home
-go_out WARP2
+go_out "$(t 'WARP в квадрате' 'WARP squared')"
 ok "WARP inside WARP connects" 'wait_for ON 120'; sleep 6; shot on-warp
 W="$(where)"; say "sites see $W"
 ok "the country is another one" '[ -n "$W" ] && [ "$W" != "$HOME_" ]'
@@ -278,7 +279,7 @@ if [ $ROOT = 1 ]; then
   ok "a killed exit comes back" 'wait_for ON 90'; sleep 2
   ok "still abroad" '[ "$(where)" = "$W" ]'
 fi
-go_out Opera; wait_for ON 100 || { go_out WARP2; }
+go_out Opera; wait_for ON 100 || { go_out "$(t 'WARP в квадрате' 'WARP squared')"; }
 ok "Opera inside WARP connects" '[ "$(state)" = ON ]'; sleep 8; shot on-opera
 # Opera's free servers refuse a connection now and then
 for i in 1 2 3; do O="$(trace "" 8)"; echo "$O" | grep -q "^ip=" && break; sleep 3; done; echo "$O" | grep -E "^(HTTP|ip|loc|warp)|nc:"

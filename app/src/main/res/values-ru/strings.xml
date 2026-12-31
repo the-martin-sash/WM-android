@@ -225,4 +225,5 @@
     <string name="donate">Поддержать через CloudTips</string>
     <string name="donate_text">WM бесплатный и без рекламы. Если он вам помогает, можно поддержать разработчика.</string>
     <string name="about_exits">WARP² открывает второй туннель через бесплатные публичные шлюзы за границей, они видят только зашифрованные пакеты. Режим Opera работает через её бесплатные серверы.</string>
+    <string name="exit_warp_spoken">WARP в квадрате</string>
 </resources>

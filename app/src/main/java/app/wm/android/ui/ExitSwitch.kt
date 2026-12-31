@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -48,15 +49,16 @@ fun ExitSwitch(exit: Exit, country: String?, ink: Color, back: Color, pick: (Exi
     val opera = exit.opera != null
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth().border(2.dp, ink, RoundedCornerShape(28.dp)).padding(4.dp).selectableGroup()) {
-            @Composable fun part(name: AnnotatedString, on: Boolean, choose: () -> Unit) = Box(
+            @Composable fun part(name: AnnotatedString, on: Boolean, spoken: String? = null, choose: () -> Unit) = Box(
                 Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(if (on) ink else Color.Transparent)
-                    .selectable(on, role = Role.RadioButton) { if (!on) choose() }, Alignment.Center
+                    .selectable(on, role = Role.RadioButton) { if (!on) choose() }
+                    .semantics { if (spoken != null) contentDescription = spoken }, Alignment.Center
             ) { Text(name, color = if (on) back else ink, style = Strong.copy(fontSize = 16.sp), maxLines = 1) }
             part(AnnotatedString("WARP"), exit == Exit.CLOUDFLARE) { pick(Exit.CLOUDFLARE) }
             part(buildAnnotatedString {
                 append("WARP")
                 withStyle(SpanStyle(fontSize = 12.sp, baselineShift = BaselineShift(.45f))) { append("2") }
-            }, exit == Exit.WARP) { pick(Exit.WARP) }
+            }, exit == Exit.WARP, stringResource(R.string.exit_warp_spoken)) { pick(Exit.WARP) }
             part(AnnotatedString("Opera"), opera) { pick(Exit.EUROPE) }
         }
         val seen = country?.let { stringResource(R.string.exit_seen, java.util.Locale("", it).displayCountry) }

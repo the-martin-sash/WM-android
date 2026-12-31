@@ -311,7 +311,7 @@ fun LogScreen(back: () -> Unit) {
 fun AboutScreen(back: () -> Unit) {
     val c = LocalContext.current
     Page(stringResource(R.string.set_about), back, {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.padding(top = 16.dp), Arrangement.spacedBy(14.dp)) {
             Text(stringResource(R.string.donate_text), color = Ink, style = Body.copy(fontSize = 16.sp))
             BigButton(stringResource(R.string.donate), outlined = true) { donate(c) }
         }
