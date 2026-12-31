@@ -65,9 +65,9 @@ const (
 	viaHandshake = 7 * time.Second
 	viaAnswer    = 2500 * time.Millisecond
 	// each from another port, which may lead to another server of Cloudflare
-	viaMoves     = 6
-	viaMoved     = 1100 * time.Millisecond
-	viaGrow      = 4 * time.Second
+	viaMoves = 6
+	viaMoved = 1100 * time.Millisecond
+	viaGrow  = 4 * time.Second
 )
 
 // viaConn is a UDP socket whose packets go through the relay first and, after
