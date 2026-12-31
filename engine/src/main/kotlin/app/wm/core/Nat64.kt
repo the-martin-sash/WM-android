@@ -67,7 +67,7 @@ object Nat64 {
                 x.stop()
                 continue
             }
-            env.log("Quick exit, ${g.country}: works, sites see $p")
+            env.log("Quick exit, ${g.country}: ${x.core.said("Quick exit: ") ?: "works"}, sites see $p")
             return x to g
         } catch (e: Cancelled) {
             throw e

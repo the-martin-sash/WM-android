@@ -64,8 +64,9 @@ const (
 	viaMaxPacket = 1280 - 40 - 8
 	viaHandshake = 7 * time.Second
 	viaAnswer    = 2500 * time.Millisecond
-	viaMoves     = 2
-	viaMoved     = 1500 * time.Millisecond
+	// each from another port, which may lead to another server of Cloudflare
+	viaMoves     = 6
+	viaMoved     = 1100 * time.Millisecond
 	viaGrow      = 4 * time.Second
 )
 
@@ -456,15 +457,16 @@ func connectViaOnce(ctx context.Context, tlsConfig *tls.Config, quicConfig *quic
 		return nil, nil, nil, fmt.Errorf("the gateway does not carry the tunnel: %w", err)
 	}
 	log.Println("Quick exit: made through the gateway, moving to our own line")
-	for i := 0; ; i++ {
+	moves := 1
+	for ; ; moves++ {
 		if err = c.move(); err != nil {
 			return nil, nil, nil, err
 		}
 		if err = wait(after, viaMoved); err == nil {
 			break
 		}
-		if i+1 == viaMoves {
-			return nil, nil, nil, fmt.Errorf("did not move to our own line, the gateway may lead to another node of Cloudflare: %w", err)
+		if moves == viaMoves {
+			return nil, nil, nil, fmt.Errorf("did not move to our own line: %w", err)
 		}
 	}
 	// the tunnel's packets need larger ones than the gateway takes: QUIC finds
@@ -484,6 +486,6 @@ func connectViaOnce(ctx context.Context, tlsConfig *tls.Config, quicConfig *quic
 		_, _ = send(after, 0)
 		time.Sleep(50 * time.Millisecond)
 	}
-	log.Printf("Quick exit: moved, full packets after %d ms", time.Since(start).Milliseconds())
+	log.Printf("Quick exit: moved at try %d, full packets after %d ms", moves, time.Since(start).Milliseconds())
 	return cleanup, ipConn, rsp, nil
 }

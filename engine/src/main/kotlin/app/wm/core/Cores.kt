@@ -48,6 +48,9 @@ class Core private constructor(private val name: String, private val process: Pr
 
     private fun kill() = try { process.destroyForcibly() } catch (_: NoSuchMethodError) { process.destroy() }
 
+    /** What stands behind [marker] in the newest line that has it. */
+    fun said(marker: String): String? = synchronized(lines) { lines.lastOrNull { marker in it }?.substringAfter(marker) }
+
     fun lastLine(): String = synchronized(lines) {
         val lines = lines.filter { "receive buffer size" !in it && "dropping proxied packet" !in it && it.isNotBlank() }
         val l = lines.lastOrNull { it.contains("ailed") || it.contains("rror") || it.contains("CRITICAL") || it.startsWith("ERROR") } ?: lines.lastOrNull()

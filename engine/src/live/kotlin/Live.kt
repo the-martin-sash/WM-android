@@ -157,7 +157,7 @@ fun main(args: Array<String>) {
                 try {
                     Tunnel.openQuick(env, other, t, g, cancel).let { x ->
                         try {
-                            println("        ${g.country}: ${seen(x)}")
+                            println("        ${g.country}: ${x.core.said("Quick exit: ")}, ${seen(x)}")
                             for (i in 1..3) { Thread.sleep(5_000); x.place().let { p -> check(p?.country == g.country) { "sites see $p" } } }
                             println("        ${g.country}: ${probe(x)}")
                         } finally { x.stop() }
