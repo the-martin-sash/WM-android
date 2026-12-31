@@ -319,7 +319,9 @@ if [ $ROOT = 1 ]; then
 else
   go_out WARP
 fi
-ok "back to Cloudflare" 'wait_for ON 60'; sleep 2
+# the exit may come back in the very second of the tap: then the button is gone, and the switch is there
+wait_for ON 60; log | grep -q "^ *exit=CLOUDFLARE" || go_out WARP
+ok "back to Cloudflare" 'wait_for ON 60 && log | grep -q "^ *exit=CLOUDFLARE"'; sleep 2
 ok "at home again" '[ "$(where)" = "$HOME_" ]'
 [ "$API" -ge 30 ] && ok "IPv6 is back" 'trace6 | grep -q "warp=on"'
 log | tail -25
