@@ -19,6 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestPermissi
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.core.content.IntentCompat
 import androidx.core.view.WindowCompat
 import app.wm.android.ui.*
 import app.wm.core.Account
@@ -31,6 +32,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var store: Store
     private var scanNext = false
     private var hasAccount by mutableStateOf(false)
+    /** From a file opened with WM, not taken yet. */
+    private var offered by mutableStateOf<Account?>(null)
     private var updateAsked by mutableStateOf(false)
     /** The user wants the update, Android's permission to install apps is still missing. */
     private var allow by mutableStateOf(false)
@@ -48,7 +51,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         store = Store(this)
-        if (savedInstanceState == null) updateAsked = intent.getBooleanExtra(UPDATE, false)
+        if (savedInstanceState == null) {
+            updateAsked = intent.getBooleanExtra(UPDATE, false)
+            opened(intent)
+        }
         // Android restarts an app when it is given the permission: the user's yes still counts
         if (System.currentTimeMillis() - store.agreedAt in 0..10 * 60_000L && Updater.step.value == UpdateStep.Offer) {
             updateAsked = true
@@ -143,9 +149,11 @@ class MainActivity : ComponentActivity() {
                         screen = Screen.MAIN
                         connect()
                     }
+                    Screen.SHARE -> ShareScreen(store) { screen = Screen.SETTINGS }
                     Screen.LOG -> LogScreen { screen = Screen.SETTINGS }
                     Screen.ABOUT -> AboutScreen { screen = Screen.SETTINGS }
                 }
+                offered?.let { a -> TakeAccount(hasAccount, { offered = null }) { offered = null; screen = Screen.MAIN; take(a) } }
             }
         }
     }
@@ -153,6 +161,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra(UPDATE, false)) updateAsked = true
+        opened(intent)
     }
 
     /** After the user's yes: Android's permission first, if there is none, then the download. */
@@ -204,18 +213,32 @@ class MainActivity : ComponentActivity() {
 
     private fun pickFile() = try { file.launch(arrayOf("*/*")) } catch (_: Exception) {}
 
-    private fun import(uri: Uri) {
-        val text = try {
-            contentResolver.openInputStream(uri)?.use { s -> ByteArray(64 * 1024).let { b -> var n = 0; while (n < b.size) { val r = s.read(b, n, b.size - n); if (r < 0) break; n += r }; String(b, 0, n) } }
-        } catch (_: Exception) { null }
-        val account = text?.let { Account.parseOrNull(it) }
-        if (account != null) {
-            store.account = account
+    private fun read(uri: Uri): Account? = try {
+        contentResolver.openInputStream(uri)?.use { s -> ByteArray(64 * 1024).let { b -> var n = 0; while (n < b.size) { val r = s.read(b, n, b.size - n); if (r < 0) break; n += r }; String(b, 0, n) } }
+    } catch (_: Exception) { null }?.let { Account.parseOrNull(it) }
+
+    private fun import(uri: Uri) = take(read(uri))
+
+    private fun take(account: Account?) {
+        val new = account != null && store.adopt(account)
+        if (new) {
             hasAccount = true
             Wm.note("Account: loaded from a file")
             if (Wm.state.value.stage != Stage.OFF) connect()
         }
-        Toast.makeText(this, if (account != null) R.string.import_ok else R.string.import_bad, Toast.LENGTH_LONG).show()
+        Toast.makeText(this, if (new) R.string.import_ok else if (account != null) R.string.import_same else R.string.import_bad, Toast.LENGTH_LONG).show()
+    }
+
+    /** A file opened with WM or sent to it: nothing happens before the user's yes. */
+    private fun opened(i: Intent) {
+        if (i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val uri = when (i.action) {
+            Intent.ACTION_VIEW -> i.data
+            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java)
+            else -> null
+        } ?: return
+        offered = read(uri)
+        if (offered == null) Toast.makeText(this, R.string.import_bad, Toast.LENGTH_LONG).show()
     }
 
     companion object {

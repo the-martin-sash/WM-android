@@ -75,6 +75,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         killLeftovers()
+        app.wm.android.ui.AccountFile.clear(this)
         Updater.init(this)
         Wm.note("WM ${BuildConfig.VERSION_NAME}, Android ${Build.VERSION.RELEASE}, ${Build.SUPPORTED_ABIS.firstOrNull()}")
     }

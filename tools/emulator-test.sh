@@ -245,6 +245,24 @@ ok "no crash" '! grep -A15 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep "$P"'
 # --- update of the app and start with the phone
 adb install -r "$APK" >/dev/null
 ok "comes back after an update of the app" 'wait_for ON 60'
+# --- an account as a file
+adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 3
+tap "$(t Настройки Settings)"; sleep 2; down; down
+tap "$(t 'Поделиться аккаунтом' 'Share an account')"; sleep 2; shot share
+tap "$(t 'Создать и отправить' 'Create and send')"
+for i in $(seq 1 20); do log | grep -q "Account to share: created" && break; sleep 1; done; sleep 3; shot share-send
+ok "makes an account to share" 'log | grep -q "Account to share: created"'
+ok "Android asks what to send it with" 'adb shell dumpsys activity activities | grep -qiE "ResumedActivity.*(chooser|resolver)"'
+adb shell input keyevent BACK; sleep 2; shot share-made
+# the same file, as another phone would open it
+take() { adb shell am start -W -a android.intent.action.VIEW -t application/json -d content://$P.files/share/WM-account.json -n $P/.MainActivity >/dev/null; sleep 3; }
+take; shot take; tap "$(t Отменить Cancel)"; sleep 2
+ok "nothing is loaded without a yes" '! log | grep -q "loaded from a file"'
+take; tap "$(t Загрузить Load)"; sleep 3
+ok "the account from the file connects" 'log | grep -q "loaded from a file" && wait_for ON 90'
+take; tap "$(t Загрузить Load)"; sleep 2
+ok "the same file changes nothing" '[ "$(log | grep -c "loaded from a file")" = 1 ]'
+ok "no crash with files" '! adb logcat -d | grep -A15 "FATAL EXCEPTION" | grep "$P"'
 adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 3; adb shell input tap $LOGO; sleep 4
 if [ "$API" -ge 30 ]; then
   tap "$(t Настройки Settings)"; sleep 2

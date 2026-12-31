@@ -226,4 +226,25 @@
     <string name="donate_text">WM бесплатный и без рекламы. Если он вам помогает, можно поддержать разработчика.</string>
     <string name="about_exits">WARP² открывает второй туннель через бесплатные публичные шлюзы за границей, они видят только зашифрованные пакеты. Режим Opera работает через её бесплатные серверы.</string>
     <string name="exit_warp_spoken">WARP в квадрате</string>
+    <string name="set_share">Поделиться аккаунтом</string>
+    <string name="set_share_note">Файл для другого человека или телефона</string>
+    <string name="share_text">Файл откроется в WM, Trames и usque</string>
+    <string name="share_new">Новый для другого человека</string>
+    <string name="share_new_note">WM создаст отдельный бесплатный аккаунт. Ваш останется только у вас</string>
+    <string name="share_copy">Копия моего</string>
+    <string name="share_copy_note">Для вашего нового телефона. На двух телефонах сразу связь может обрываться</string>
+    <string name="share_warning">В файле ключ доступа к аккаунту. Отправляйте его только тому, кому доверяете.</string>
+    <string name="share_make_send">Создать и отправить</string>
+    <string name="share_send">Отправить</string>
+    <string name="share_save">Сохранить в файл</string>
+    <string name="share_making">Создаю аккаунт</string>
+    <string name="share_made">Новый аккаунт готов. Чтобы создать ещё один, откройте этот экран снова.</string>
+    <string name="share_failed">Cloudflare не ответил. Подключитесь и попробуйте снова: через туннель регистрация не блокируется.</string>
+    <string name="share_saved">Файл сохранён</string>
+    <string name="share_not_saved">Не удалось записать файл</string>
+    <string name="take_title">Загрузить этот аккаунт?</string>
+    <string name="take_text">WM будет подключаться с аккаунтом из файла. Ваш нынешний станет запасным.</string>
+    <string name="take_text_first">WM будет подключаться с аккаунтом из файла.</string>
+    <string name="take_yes">Загрузить</string>
+    <string name="import_same">Этот аккаунт уже используется</string>
 </resources>

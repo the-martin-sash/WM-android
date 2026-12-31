@@ -210,25 +210,43 @@ class Tunnel(val way: Way, val socks: LocalSocks, val core: Core, val ipv6: Stri
             }
         }
 
-        /** opera-proxy as a SOCKS5 server of its own, run inside [link]: TCP only, and no IPv6. */
+        /**
+         * opera-proxy as a SOCKS5 server of its own, run inside [link]: TCP only, and no IPv6.
+         * Its own choice of the "fastest" server loads a file from Google's
+         * site through all of them and gives up when none gets it, although
+         * they work. So the first of the list is taken and asked here, then two others.
+         */
         fun openOpera(env: Env, region: String, link: Tunnel, cancel: Cancel, socks: LocalSocks = Net.newSocks()): Pair<Tunnel, Long> {
             // asked through the tunnel: opera-proxy itself would ask around it
             val api = Doh.over(Dialers.socks(link.socks), Opera.API_HOST).firstOrNull() ?: throw IllegalStateException("no address of ${Opera.API_HOST}")
-            cancel.check()
+            var last: Exception? = null
+            for (pick in listOf("first", "random", "random")) try {
+                cancel.check()
+                return openOpera(env, region, link, api, pick, cancel, socks)
+            } catch (e: Cancelled) {
+                throw e
+            } catch (e: Exception) {
+                env.log("Opera $region, $pick server: ${e.message}")
+                last = e
+                if (!link.core.alive) break
+            }
+            throw last!!
+        }
+
+        private fun openOpera(env: Env, region: String, link: Tunnel, api: String, pick: String, cancel: Cancel, socks: LocalSocks): Pair<Tunnel, Long> {
             val l = link.socks
             val core = Core.start(
                 env, Core.OPERA, listOf(
                     "-socks-mode", "-bind-address", "${socks.host}:${socks.port}", "-country", region, "-verbosity", "30",
                     "-proxy", "socks5://${l.username}:${l.password}@${l.host}:${l.port}", "-api-address", api,
-                    "-timeout", "10s", "-init-retries", "2", "-server-selection", "fastest",
-                    "-server-selection-timeout", "15s", "-server-selection-dl-limit", "102400"
-                ), mapOf("TRAMES_PROXY_AUTH" to "${socks.username}:${socks.password}"), "READY opera-proxy", 45_000, cancel
+                    "-timeout", "10s", "-init-retries", "2", "-server-selection", pick
+                ), mapOf("TRAMES_PROXY_AUTH" to "${socks.username}:${socks.password}"), "READY opera-proxy", 30_000, cancel
             )
             val t = Tunnel(link.way, socks, core, "")
             try {
                 // it says "ready" a moment before it listens
                 for (i in 0..2) {
-                    t.check(8_000)?.let { return t to it }
+                    t.check(6_000)?.let { return t to it }
                     cancel.sleep(500)
                 }
                 throw CoreFailed("connected, but no answer through Opera (${t.lastError})", false)
@@ -314,12 +332,13 @@ object Opera {
         // address from the phone's DNS, then names Russian networks let through
         val attempts = listOfNotNull("" to null, system?.let { "" to it }, "ozon.ru" to null, "wb.ru" to null)
         var last: Exception = IllegalStateException("no attempt")
-        for ((sni, api) in attempts) {
+        // the first server of the list, not the "fastest" one: see [Tunnel.openOpera]
+        for ((sni, api) in attempts) for (pick in listOf("first", "random")) {
+            val name = "Opera, ${if (sni.isEmpty()) "no SNI" else "SNI $sni"}"
             val local = Net.newSocks()
             val args = arrayListOf(
                 "-bind-address", "127.0.0.1:${local.port}", "-country", "EU", "-verbosity", "30",
-                "-timeout", "10s", "-init-retries", "1", "-server-selection", "fastest",
-                "-server-selection-timeout", "15s", "-server-selection-dl-limit", "102400", "-fake-SNI", sni
+                "-timeout", "10s", "-init-retries", "1", "-server-selection", pick, "-fake-SNI", sni
             )
             args += if (api != null) listOf("-api-address", api) else listOf("-bootstrap-dns", DNS)
             val core = try {
@@ -327,12 +346,19 @@ object Opera {
             } catch (e: Cancelled) {
                 throw e
             } catch (e: Exception) {
-                env.log("Opera, ${if (sni.isEmpty()) "no SNI" else "SNI $sni"}: ${e.message}")
+                env.log("$name: ${e.message}")
                 last = e
-                continue
+                break // the list itself does not come this way
             }
             try {
                 return block(Dialers.httpProxy(local))
+            } catch (e: Cancelled) {
+                throw e
+            } catch (e: Registrar.Refused) {
+                throw e // Cloudflare has answered: the road is good
+            } catch (e: Exception) {
+                env.log("$name, $pick server: ${e.message}")
+                last = e
             } finally {
                 core.stop()
             }

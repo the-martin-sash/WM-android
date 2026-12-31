@@ -39,6 +39,15 @@ class Store(context: Context) {
         get() = p.getString("spare", null)?.let { Vault.open(it) }?.let { Account.parseOrNull(it) }
         set(v) = p.edit(commit = true) { if (v == null) remove("spare") else putString("spare", Vault.seal(v.toText())) }
 
+    /** An account from a file becomes the main one, the one there was the spare; false = it is the main one already. */
+    fun adopt(a: Account): Boolean {
+        val old = account
+        if (old?.toText() == a.toText()) return false
+        if (old != null) spare = old
+        account = a
+        return true
+    }
+
     /** The AmneziaWG device; its WARP account has nothing to do with the other two. */
     var awg: AwgAccount?
         get() = p.getString("awg", null)?.let { Vault.open(it) }?.let { AwgAccount.parseOrNull(it) }

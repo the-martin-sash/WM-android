@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-enum class Screen { MAIN, SETTINGS, SNI, KEYS, LOG, ABOUT, APPS, PROTOCOL, ADDRESS, SCANNER, LICENSE, UPDATE }
+enum class Screen { MAIN, SETTINGS, SNI, KEYS, LOG, ABOUT, APPS, PROTOCOL, ADDRESS, SCANNER, LICENSE, UPDATE, SHARE }
 
 @Composable
 internal fun Page(title: String, back: () -> Unit, bottom: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
@@ -203,6 +203,7 @@ fun SettingsScreen(store: Store, found: Update?, openUpdate: () -> Unit, account
         Item(stringResource(R.string.set_license), value = stringResource(if (store.license == null) R.string.license_none else R.string.license_is)) { go(Screen.LICENSE) }
         Item(stringResource(R.string.set_new_account), stringResource(when { !account -> R.string.set_no_account; spare -> R.string.set_have_both; else -> R.string.set_have_account })) { ask = true }
         Item(stringResource(R.string.set_import), stringResource(R.string.set_import_note), onClick = import)
+        Item(stringResource(R.string.set_share), stringResource(R.string.set_share_note)) { go(Screen.SHARE) }
         Head(R.string.set_help)
         Item(stringResource(R.string.set_log)) { go(Screen.LOG) }
         var updates by remember { mutableStateOf(store.checkUpdates) }

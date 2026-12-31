@@ -227,4 +227,25 @@
     <string name="donate_text">WM is free and has no ads. If it helps you, you can support the developer.</string>
     <string name="about_exits">WARP² opens a second tunnel through free public gateways abroad, which see only encrypted packets. The Opera mode uses its free servers.</string>
     <string name="exit_warp_spoken">WARP squared</string>
+    <string name="set_share">Share an account</string>
+    <string name="set_share_note">A file for another person or phone</string>
+    <string name="share_text">The file opens in WM, Trames and usque</string>
+    <string name="share_new">A new one for another person</string>
+    <string name="share_new_note">WM makes a separate free account. Yours stays with you alone</string>
+    <string name="share_copy">A copy of mine</string>
+    <string name="share_copy_note">For your new phone. On two phones at once the connection may break</string>
+    <string name="share_warning">The file holds the key to the account. Send it only to somebody you trust.</string>
+    <string name="share_make_send">Create and send</string>
+    <string name="share_send">Send</string>
+    <string name="share_save">Save to a file</string>
+    <string name="share_making">Creating the account</string>
+    <string name="share_made">The new account is ready. To create one more, open this screen again.</string>
+    <string name="share_failed">Cloudflare did not answer. Connect and try again: inside the tunnel registration is not blocked.</string>
+    <string name="share_saved">The file is saved</string>
+    <string name="share_not_saved">The file could not be written</string>
+    <string name="take_title">Load this account?</string>
+    <string name="take_text">WM will connect with the account from the file. Your present one becomes the spare.</string>
+    <string name="take_text_first">WM will connect with the account from the file.</string>
+    <string name="take_yes">Load</string>
+    <string name="import_same">This account is in use already</string>
 </resources>
