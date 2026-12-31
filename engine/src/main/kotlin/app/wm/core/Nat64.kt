@@ -34,26 +34,18 @@ object Nat64 {
     /** The way of the second tunnel through [g]. */
     fun way(g: Gateway, port: Int = Awg.PORTS[0]) = Way(false, embed(g, "162.159.192.1"), port, "", awg = true)
 
-    /** A gateway that answers now, and the node of Cloudflare behind it. */
-    class Answer(val gateway: Gateway, val node: String) {
-        override fun toString() = gateway.country + "/" + node.ifEmpty { "?" }
-    }
-
     /** Gateways that answer now, asked through [link], in the order given. */
-    fun alive(link: Tunnel, gateways: List<Gateway>): List<Answer> {
-        val ok = java.util.concurrent.ConcurrentHashMap<Gateway, String>()
+    fun alive(link: Tunnel, gateways: List<Gateway>): List<Gateway> {
+        val ok = java.util.Collections.synchronizedSet(HashSet<Gateway>())
         gateways.map { g ->
             Thread {
                 val s = link.socks
-                val r = SocksCheck.check(
-                    s.host, s.port, s.username, s.password, 5_000, targetHost = embed(g, "1.1.1.1"),
-                    path = "/cdn-cgi/trace", readBody = true, site = "www.cloudflare.com"
-                )
+                val r = SocksCheck.check(s.host, s.port, s.username, s.password, 5_000, targetHost = embed(g, "1.1.1.1"), path = "/cdn-cgi/trace", site = "1.1.1.1")
                 // any answer will do, a redirect too
-                if (r.ok || r.error.orEmpty().startsWith("HTTP/")) ok[g] = Place.of(r.body)?.node.orEmpty()
+                if (r.ok || r.error.orEmpty().startsWith("HTTP/")) ok += g
             }.apply { isDaemon = true; start() }
         }.forEach { it.join(8_000) }
-        return gateways.mapNotNull { g -> ok[g]?.let { Answer(g, it) } }
+        return gateways.filter { it in ok }
     }
 
     /** The order to try them in: [first] worked the last time; our own country is of no use while there is another one. */
@@ -62,34 +54,25 @@ object Nat64 {
     /** Sites would see our own country although the gateway is abroad. */
     fun wrong(seen: String?, g: Gateway, home: String?) = seen != null && seen == home && seen != g.country
 
-    /**
-     * The quick exit needs the gateway and our own line to end at the same
-     * node of Cloudflare: those that do come first, then one more is tried in
-     * case its nodes hand the session over.
-     */
-    fun quickOrder(ready: List<Answer>, node: String?): List<Answer> {
-        val (same, others) = ready.partition { it.node.isNotEmpty() && it.node == node }
-        return (same.take(2) + others).take(2)
-    }
-
     /** Can [link] be the way to a quick exit? Only HTTP/3 can change its line, and the gateways take IPv4 only. */
     fun quickPossible(link: Tunnel) = !link.way.awg && !link.way.http2 && !link.way.v6
 
-    fun openQuick(env: Env, account: Account, link: Tunnel, ready: List<Answer>, home: Place?, cancel: Cancel, socks: LocalSocks = Net.newSocks()): Pair<Tunnel, Gateway>? {
-        for (a in quickOrder(ready, home?.node)) try {
-            val x = Tunnel.openQuick(env, account, link, a.gateway, cancel, socks)
+    /** Through the first gateways of [ready]; a gateway that works for this does so at once, so two are enough. */
+    fun openQuick(env: Env, account: Account, link: Tunnel, ready: List<Gateway>, home: Place?, cancel: Cancel, socks: LocalSocks = Net.newSocks()): Pair<Tunnel, Gateway>? {
+        for (g in ready.take(2)) try {
+            val x = Tunnel.openQuick(env, account, link, g, cancel, socks)
             val p = try { x.place() } catch (e: Exception) { x.stop(); throw e }
-            if (wrong(p?.country, a.gateway, home?.country)) {
-                env.log("Quick exit, $a: moved, but sites see $p")
+            if (wrong(p?.country, g, home?.country)) {
+                env.log("Quick exit, ${g.country}: moved, but sites see $p")
                 x.stop()
                 continue
             }
-            env.log("Quick exit, $a: works, sites see $p")
-            return x to a.gateway
+            env.log("Quick exit, ${g.country}: works, sites see $p")
+            return x to g
         } catch (e: Cancelled) {
             throw e
         } catch (e: Exception) {
-            env.log("Quick exit, $a: ${e.message}")
+            env.log("Quick exit, ${g.country}: ${e.message}")
         }
         return null
     }
@@ -100,13 +83,13 @@ object Nat64 {
      */
     fun open(
         env: Env, account: AwgAccount, link: Tunnel, first: String?, cancel: Cancel, socks: LocalSocks = Net.newSocks(),
-        home: String? = null, answers: List<Answer>? = null
+        home: String? = null, answers: List<Gateway>? = null
     ): Pair<Tunnel, Gateway> {
         val ready = answers ?: alive(link, order(first, home))
         cancel.check()
-        if (answers == null) env.log("WARP inside WARP: gateways that answer: ${ready.joinToString().ifEmpty { "none" }}")
+        if (answers == null) env.log("WARP inside WARP: gateways that answer: ${ready.joinToString { it.country }.ifEmpty { "none" }}")
         var last: Exception = IllegalStateException("no gateway answers")
-        for (g in ready.map { it.gateway }) try {
+        for (g in ready) try {
             val x = Tunnel.openAwg(env, account, way(g), 7_000, cancel, socks, link.socks).first
             val seen = if (home == null) null else x.place()?.country
             if (!wrong(seen, g, home)) return x to g

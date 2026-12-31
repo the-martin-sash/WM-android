@@ -31,7 +31,7 @@ class Account private constructor(private val fields: Map<String, Any?>) {
     }
 
     /** usque arguments for a SOCKS5 server on [socks] through [way]. */
-    fun args(configPath: String, way: Way, socks: LocalSocks): List<String> {
+    fun args(configPath: String, way: Way, socks: LocalSocks, noIpv6: Boolean = false): List<String> {
         val a = arrayListOf(
             "socks", "-c", configPath, "-b", socks.host, "-p", socks.port.toString(),
             "-u", socks.username, "-w", socks.password,
@@ -42,7 +42,7 @@ class Account private constructor(private val fields: Map<String, Any?>) {
         if (way.sni.isNotEmpty()) a += listOf("-s", way.sni)
         if (way.http2) a += "--http2"
         if (way.host.contains(':')) a += "-6"
-        if (ipv6.isEmpty()) a += "-S"
+        if (ipv6.isEmpty() || noIpv6) a += "-S"
         if (ipv4.isEmpty()) a += "-F"
         for (d in DNS) a += listOf("-d", d)
         return a

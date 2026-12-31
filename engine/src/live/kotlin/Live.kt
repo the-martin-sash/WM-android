@@ -148,21 +148,25 @@ fun main(args: Array<String>) {
             val other = reg.registerVia(Registrar.Road("our tunnel", WarpApi.HOST_NEW, Dialers.socks(t.socks)))
             val home = t.place()
             val ready = Nat64.alive(t, Nat64.GATEWAYS)
-            println("        we are at $home, gateways: $ready")
-            println("        the ordinary tunnel: ${probe(t)}")
-            val got = ready.filter { a ->
+            println("        we are at $home, gateways: ${ready.map { it.country }}")
+            val got = ready.distinctBy { it.country }.filter { g ->
                 try {
-                    Tunnel.openQuick(env, other, t, a.gateway, cancel).let { x ->
+                    Tunnel.openQuick(env, other, t, g, cancel).let { x ->
                         try {
-                            println("        $a, moved: ${probe(x)}")
-                            Thread.sleep(3_000)
-                            println("        $a, again: ${probe(x)}")
+                            println("        ${g.country}: ${seen(x)}")
+                            for (i in 1..3) { Thread.sleep(5_000); x.place().let { p -> check(p?.country == g.country) { "sites see $p" } } }
+                            println("        ${g.country}: ${probe(x)}")
                         } finally { x.stop() }
                     }
                     true
-                } catch (e: Exception) { println("        $a: ${e.message}"); false }
-            }
-            "works through ${got.ifEmpty { "none" }}"
+                } catch (e: Exception) { println("        ${g.country}: ${e.message}"); false }
+            }.map { it.country }
+            check(got.isNotEmpty()) { "through none of them" }
+            // the session ends with the tunnel's own reason when a gateway leads nowhere
+            val nowhere = try { Tunnel.openQuick(env, other, t, Nat64.Gateway("XX", "2001:db8:64::"), cancel).stop(); "connected?" } catch (e: Exception) { e.message }
+            println("        a dead gateway: $nowhere")
+            check("no handshake" in nowhere.orEmpty())
+            "country stays through $got"
         } finally { t.stop() }
     }
     step("Opera inside WARP") {
@@ -188,13 +192,11 @@ fun main(args: Array<String>) {
     System.exit(if (bad == 0) 0 else 1)
 }
 
-/** Which sites answer through [x]: by name, by IPv4, by IPv6. */
+/** Which sites answer through [x], and what they see. */
 private fun probe(x: Tunnel): String = listOf(
-    Triple("www.cloudflare.com", "", "/cdn-cgi/trace"), Triple("www.cloudflare.com", "104.16.123.96", "/cdn-cgi/trace"),
-    Triple("www.cloudflare.com", "104.16.124.96", "/cdn-cgi/trace"), Triple("www.cloudflare.com", "2606:4700::6810:7b60", "/cdn-cgi/trace"),
-    Triple("speed.cloudflare.com", "", "/cdn-cgi/trace"), Triple("cloudflare-dns.com", "1.0.0.1", "/cdn-cgi/trace"), Triple("cp.cloudflare.com", "", "/"),
-    Triple("discord.com", "", "/cdn-cgi/trace"), Triple("api.country.is", "", "/"), Triple("www.gstatic.com", "", "/generate_204"),
-    Triple("ident.me", "", "/"), Triple("api.ipify.org", "", "/"), Triple("ifconfig.co", "", "/country-iso"), Triple("ipinfo.io", "", "/country"), Triple("ip-api.com", "", "/line/?fields=countryCode,query"), Triple("checkip.amazonaws.com", "", "/")
+    Triple("www.cloudflare.com", "", "/cdn-cgi/trace"), Triple("speed.cloudflare.com", "", "/cdn-cgi/trace"), Triple("cp.cloudflare.com", "", "/"),
+    Triple("discord.com", "", "/"), Triple("www.gstatic.com", "", "/generate_204"), Triple("ident.me", "", "/"), Triple("api.ipify.org", "", "/"),
+    Triple("ifconfig.co", "", "/country-iso"), Triple("ip-api.com", "", "/line/?fields=countryCode,query"), Triple("checkip.amazonaws.com", "", "/")
 ).map { (site, at, path) ->
     val out = java.util.concurrent.FutureTask {
         val r = SocksCheck.check(x.socks.host, x.socks.port, x.socks.username, x.socks.password, 6_000, targetHost = at.ifEmpty { site }, path = path, readBody = true, site = site)

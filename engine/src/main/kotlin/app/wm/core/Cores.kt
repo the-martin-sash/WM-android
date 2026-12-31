@@ -166,8 +166,8 @@ class Tunnel(val way: Way, val socks: LocalSocks, val core: Core, val ipv6: Stri
          * The quick exit: the session is made inside [link], through the gateway
          * [g] abroad, and then goes on over our own line with the country it
          * was made in (tools/usque/patch/wm_via.go.api). [account] is another
-         * one than the link's. No IPv6 for the apps: nobody has seen yet which
-         * country its addresses show.
+         * one than the link's. IPv4 only: over IPv6 some of Cloudflare's own
+         * sites do not answer a session that has moved (December 2026).
          */
         fun openQuick(env: Env, account: Account, link: Tunnel, g: Nat64.Gateway, cancel: Cancel, socks: LocalSocks = Net.newSocks()): Tunnel {
             val way = link.way
@@ -179,7 +179,7 @@ class Tunnel(val way: Way, val socks: LocalSocks, val core: Core, val ipv6: Stri
             ))
             return finish(config, way, socks, "", 12_000, cancel) {
                 Core.start(
-                    env, Core.USQUE, account.args(config.absolutePath, way, socks),
+                    env, Core.USQUE, account.args(config.absolutePath, way, socks, noIpv6 = true),
                     mapOf("TRAMES_CLASSIC_KEX" to "1", "WM_VIA" to via), "Connected to MASQUE server", 24_000, cancel
                 )
             }.first.also { it.independent = true }

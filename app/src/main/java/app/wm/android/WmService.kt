@@ -487,7 +487,7 @@ class WmService : VpnService() {
             kind.opera?.let { return Tunnel.openOpera(env, it, t, round, socks).first }
             val ready = Nat64.alive(t, Nat64.order(store.gateway, home?.country))
             round.check()
-            Wm.note("WARP inside WARP: we are at $home, gateways: ${ready.joinToString().ifEmpty { "none" }}")
+            Wm.note("WARP inside WARP: we are at $home, gateways: ${ready.joinToString { it.country }.ifEmpty { "none" }}")
             quick(t, ready)?.let { return it }
             val account = store.inner ?: register(t) { registerAwgVia(it) }.also { store.inner = it; Wm.note("Account for WARP inside WARP: created") }
             val (x, g) = Nat64.open(env, account, t, store.gateway, round, socks, home?.country, ready)
@@ -503,7 +503,7 @@ class WmService : VpnService() {
         }
 
         /** The quick exit, whose traffic makes no detour; null = it does not work here, for the next hour it is not tried again. */
-        private fun quick(t: Tunnel, ready: List<Nat64.Answer>): Tunnel? {
+        private fun quick(t: Tunnel, ready: List<Nat64.Gateway>): Tunnel? {
             if (ready.isEmpty()) return null
             if (!Nat64.quickPossible(t)) {
                 Wm.note("Quick exit: needs HTTP/3 over IPv4, here it is ${t.way.label}")

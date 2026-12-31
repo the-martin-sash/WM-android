@@ -174,10 +174,7 @@ class EngineTest {
         assertEquals(listOf("162.159.198.2", "162.159.199.2"), Ladder.steps(emptyList(), null).filter { it.way.http2 }.map { it.way.host })
         for (g in Nat64.GATEWAYS) assertTrue(Net.isIp(Nat64.embed(g, "162.159.192.1")), g.prefix)
         assertEquals("2a00:1098:2b::1:a29f:c001", Nat64.way(Nat64.GATEWAYS.first { it.country == "NL" }).host)
-        val (fi, gb, nl) = listOf("FI", "GB", "NL").map { c -> Nat64.GATEWAYS.first { it.country == c } }
-        val answers = listOf(Nat64.Answer(fi, "HEL"), Nat64.Answer(gb, "LHR"), Nat64.Answer(nl, "AMS"))
-        assertEquals(listOf("NL/AMS", "FI/HEL"), Nat64.quickOrder(answers, "AMS").map { it.toString() })
-        assertEquals(listOf("FI", "GB"), Nat64.quickOrder(answers, null).map { it.gateway.country })
+        val fi = Nat64.GATEWAYS.first { it.country == "FI" }
         assertEquals("FI", Nat64.order("GB", "FI").last().country)
         assertEquals("GB", Nat64.order("GB", "RU").first().country)
         assertTrue(Nat64.wrong("RU", fi, "RU") && !Nat64.wrong("FI", fi, "FI") && !Nat64.wrong("FI", fi, "RU") && !Nat64.wrong(null, fi, null))
