@@ -153,10 +153,17 @@ fun main(args: Array<String>) {
                 try {
                     Tunnel.openQuick(env, other, t, a.gateway, cancel).let { x ->
                         try {
+                            val from = System.nanoTime()
+                            fun look(n: String) {
+                                fun one(host: String, path: String, site: String = host) = SocksCheck.check(x.socks.host, x.socks.port, x.socks.username, x.socks.password, 4_000, targetHost = host, path = path, readBody = true, site = site)
+                                    .let { r -> if (r.ok) "${r.latencyMs}" + (Place.of(r.body)?.let { p -> " $p" } ?: "") else "${r.error}" }
+                                println("        $a, ${(System.nanoTime() - from) / 1_000_000_000} s, $n: trace ${one("www.cloudflare.com", "/cdn-cgi/trace")}; by address ${one("1.1.1.1", "/cdn-cgi/trace", "www.cloudflare.com")}; cp ${one("cp.cloudflare.com", "/")}; google ${one("www.gstatic.com", "/generate_204")}; ${x.core.alive}, ${x.core.lastLine()}")
+                            }
+                            look("start"); look("again")
+                            Thread.sleep(8_000); look("after a pause")
                             println("        $a: ${seen(x)}")
-                            // does it live without the tunnel it was made in, and does the country stay?
-                            Thread.sleep(20_000)
-                            println("        $a: 20 s later ${x.place()}")
+                            look("after the load")
+                            Thread.sleep(20_000); look("20 s later")
                         } finally { x.stop() }
                     }
                     true
