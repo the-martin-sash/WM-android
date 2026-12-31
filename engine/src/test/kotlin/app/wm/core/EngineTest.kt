@@ -180,6 +180,10 @@ class EngineTest {
         assertTrue(Nat64.wrong("RU", fi, "RU") && !Nat64.wrong("FI", fi, "FI") && !Nat64.wrong("FI", fi, "RU") && !Nat64.wrong(null, fi, null))
         assertEquals("FI/HEL", Place.of("fl=1\nip=1.2.3.4\ncolo=HEL\nloc=FI\n").toString())
         assertNull(Place.of("<html>"))
+        CountryWatch("RU").let { w -> assertEquals(listOf(false, false, false, true), listOf(null, "FI", null, "RU").map { w.turned(it) }) }
+        CountryWatch("RU").let { w -> assertEquals(listOf(false, false), listOf("NL", "DE").map { w.turned(it) }) }
+        CountryWatch("FI").let { w -> assertEquals(listOf(false, false), listOf("FI", "FI").map { w.turned(it) }) }
+        CountryWatch(null).let { w -> assertEquals(listOf(false, false), listOf("FI", null).map { w.turned(it) }) }
         assertTrue(Updates.isLicense("abcd1234-ABCD1234-00000000") && !Updates.isLicense("abcd1234-ABCD1234"))
     }
 

@@ -49,7 +49,7 @@ class Core private constructor(private val name: String, private val process: Pr
     private fun kill() = try { process.destroyForcibly() } catch (_: NoSuchMethodError) { process.destroy() }
 
     fun lastLine(): String = synchronized(lines) {
-        val lines = lines.filter { "receive buffer size" !in it && it.isNotBlank() }
+        val lines = lines.filter { "receive buffer size" !in it && "dropping proxied packet" !in it && it.isNotBlank() }
         val l = lines.lastOrNull { it.contains("ailed") || it.contains("rror") || it.contains("CRITICAL") || it.startsWith("ERROR") } ?: lines.lastOrNull()
         // usque's own date in front is of no use
         l?.replace(Regex("^\\d{4}/\\d\\d/\\d\\d \\d\\d:\\d\\d:\\d\\d (UTC )?"), "")?.take(200) ?: "no output"
@@ -130,6 +130,18 @@ class Place(val country: String?, val node: String) {
             fun field(n: String) = trace?.lines()?.firstOrNull { it.startsWith("$n=") }?.substringAfter('=')?.trim()
             return Place(field("loc")?.takeIf { Regex("[A-Z]{2}").matches(it) && it != "XX" }, field("colo") ?: return null)
         }
+    }
+}
+
+/** Follows the country of an exit; [home]: what sites see without it. */
+class CountryWatch(private val home: String?) {
+    private var first: String? = null
+
+    /** true: the exit was in another country and shows our own one now. No answer says nothing. */
+    fun turned(seen: String?): Boolean {
+        if (seen == null) return false
+        val was = first ?: seen.also { first = it }
+        return was != home && seen == home
     }
 }
 

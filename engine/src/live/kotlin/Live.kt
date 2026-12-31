@@ -31,7 +31,11 @@ fun main(args: Array<String>) {
     step("wrong name in the certificate is refused") {
         try {
             val name = "wrong.host.badssl.com"
-            Http.request("GET", name, "/", Dialers.direct(java.net.InetAddress.getByName(name).hostAddress))
+            // somebody else's site, slow at times
+            for (i in 1..3) try {
+                Http.request("GET", name, "/", Dialers.direct(java.net.InetAddress.getByName(name).hostAddress))
+                break
+            } catch (e: java.net.SocketTimeoutException) { if (i == 3) return@step "the test site does not answer, not checked" }
         } catch (e: javax.net.ssl.SSLException) {
             return@step e.message.orEmpty().take(80)
         }

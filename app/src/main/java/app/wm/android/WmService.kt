@@ -533,7 +533,7 @@ class WmService : VpnService() {
             val cancel = round
             val exit = kind != Exit.CLOUDFLARE
             Thread({
-                var first: String? = null
+                val watch = CountryWatch(home?.country)
                 var shown: String? = null
                 var tries = 0
                 while (!cancel.cancelled && x.core.alive) {
@@ -543,11 +543,9 @@ class WmService : VpnService() {
                         shown = c
                         main.post { if (session === this && !cancel.cancelled && x.core.alive) Wm.state.value.let { if (it.stage == Stage.ON) Wm.set(it.copy(country = c)) } }
                     }
-                    if (exit && c != null) {
-                        if (first != null && first != c && c == home?.country) { turned = x; return@Thread }
-                        if (first == null) first = c
-                    }
-                    if (first == null && (c != null || ++tries >= 3) && !exit) return@Thread
+                    if (c == null) tries++
+                    if (exit && watch.turned(c)) { turned = x; return@Thread }
+                    if (!exit && (c != null || tries >= 3)) return@Thread
                     try {
                         Thread.sleep(if (c == null && tries < 3) 3_000 else if (power.isInteractive) 60_000 else 5 * 60_000)
                     } catch (_: InterruptedException) { return@Thread }

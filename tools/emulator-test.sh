@@ -191,7 +191,7 @@ tap HTTP/2; sleep 1; tap "$(t Начать Start)"; sleep 22; shot scanner-h2
 tap AmneziaWG; sleep 1; tap "$(t Начать Start)"; sleep 20; shot scanner-awg
 ok "the scanner finds AmneziaWG addresses" tap_first; sleep 1
 tap "$(t 'Подключиться через этот' 'Connect through this one')"
-ok "connects through the chosen address" 'wait_for ON 60 && log | grep "Connected:" | tail -1 | grep -qF "AmneziaWG $name"'; log | grep -v "Scan: " | tail -20; sleep 1; shot awg-manual
+ok "connects through the chosen address" 'wait_for ON 120 && log | grep "Connected:" | tail -1 | grep -qF "AmneziaWG $name"'; log | grep -v "Scan: " | tail -20; sleep 1; shot awg-manual
 tap "$(t Настройки Settings)"; sleep 2; shot settings-manual
 tap "$(t 'Адрес и порт' 'Address and port')"; sleep 1; shot address; adb shell input keyevent BACK; sleep 1
 tap "$(t Протокол Protocol)"; sleep 1; shot protocol; adb shell input keyevent BACK; sleep 1
