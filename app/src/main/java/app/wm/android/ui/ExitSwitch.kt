@@ -75,8 +75,9 @@ fun ExitSwitch(exit: Exit, spare: List<Exit>, country: String?, warpCountry: Str
         val seen = country?.let { stringResource(R.string.exit_seen, land(it)) }
         if (exit == Exit.WARP) {
             val chosen = warpCountry?.let { land(it) } ?: stringResource(R.string.warp2_auto_word)
+            val spoken = stringResource(R.string.warp2_spoken)
             Column(
-                Modifier.clickable(role = Role.Button) { sheet = true }.semantics { contentDescription = "Страна выхода" }
+                Modifier.clickable(role = Role.Button) { sheet = true }.semantics { contentDescription = spoken }
                     .heightIn(min = 40.dp).padding(horizontal = 8.dp, vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {

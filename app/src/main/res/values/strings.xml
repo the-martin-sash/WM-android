@@ -281,4 +281,5 @@
     <string name="warp2_fast">Fast</string>
     <string name="warp2_slow">Slower</string>
     <string name="fail_psiphon_hint">I keep trying. You can also go back to WARP.</string>
+    <string name="warp2_spoken">Exit country</string>
 </resources>
