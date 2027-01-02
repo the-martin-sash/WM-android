@@ -22,7 +22,7 @@ build() { # abi goarch clang [goarm]
   mkdir -p "$JNI/$1"
   CGO_ENABLED=1 GOOS=android GOARCH="$2" GOARM="${4:-}" CC="$CC_DIR/$3-clang" \
     CGO_LDFLAGS="-Wl,-z,max-page-size=16384" \
-    go build -buildmode=pie -trimpath -ldflags "-s -w -buildid=" -o "$JNI/$1/libsnowflake.so" ./client
+    go build -buildmode=pie -trimpath -ldflags "-s -w -buildid= -checklinkname=0" -o "$JNI/$1/libsnowflake.so" ./client
   echo "built snowflake $1: $(stat -c %s "$JNI/$1/libsnowflake.so") bytes, $(gzip -9c "$JNI/$1/libsnowflake.so" | wc -c) packed"
 }
 
