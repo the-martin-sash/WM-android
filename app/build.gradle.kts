@@ -7,8 +7,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val appVersionName = "0.8.0"
-val appVersionCode = 10
+val appVersionName = "0.8.1"
+val appVersionCode = 11
 
 // Made by CI from the repository secrets; without it the APK gets the debug key
 val signing = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { f ->

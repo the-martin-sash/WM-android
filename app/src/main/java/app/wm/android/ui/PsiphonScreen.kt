@@ -1,7 +1,6 @@
 package app.wm.android.ui
 
 import android.content.Context
-import android.content.Intent
 import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.HorizontalDivider
@@ -57,7 +56,6 @@ fun PsiphonScreen(back: () -> Unit, start: () -> Unit) {
                     r == null -> if (w == s.now) stringResource(R.string.psi_now) else if (running) stringResource(R.string.psi_wait) else ""
                     r.works -> stringResource(R.string.psi_sec, (r.ms / 1000).toInt())
                     r.noServers -> stringResource(R.string.psi_none)
-                    r.noSettings -> stringResource(R.string.psi_closed)
                     else -> stringResource(R.string.psi_no)
                 }
                 Text(text, color = if (r?.works == true) Green else if (w == s.now) Ink else Quiet, style = style)
@@ -72,8 +70,7 @@ private fun send(c: Context, s: CheckState) {
         append("WM ${BuildConfig.VERSION_NAME}/${BuildConfig.TEST_BUILD}, Android ${Build.VERSION.RELEASE}, ${Build.MANUFACTURER} ${Build.MODEL}, ${s.network}\n")
         s.done.forEach { append(it).append('\n') }
         append('\n')
-        // a message that is too long is refused by Android
-        append(Wm.log.value.joinToString("\n").takeLast(60_000))
+        append(Wm.log.value.joinToString("\n"))
     }
-    try { c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)) } catch (_: Exception) {}
+    LogFile.send(c, "WM-psiphon-${s.network}.txt", text)
 }

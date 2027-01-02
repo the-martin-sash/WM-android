@@ -2,6 +2,7 @@ package app.wm.android.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.background
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import app.wm.android.*
 import app.wm.android.R
 import app.wm.core.*
@@ -290,6 +292,21 @@ fun KeysScreen(store: Store, back: () -> Unit, save: () -> Unit) {
     }
 }
 
+/** A log goes out as a file: messengers cut a long text into pieces. */
+object LogFile {
+    fun send(c: Context, name: String, text: String) = try {
+        val f = File(c.cacheDir, "share/$name")
+        f.parentFile?.mkdirs()
+        f.writeText(text)
+        val uri = FileProvider.getUriForFile(c, "app.wm.android.files", f)
+        val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        i.clipData = ClipData.newRawUri(name, uri)
+        c.startActivity(Intent.createChooser(i, null))
+    } catch (e: Exception) {
+        Wm.note("Log: $e")
+    }
+}
+
 @Composable
 fun LogScreen(back: () -> Unit) {
     val c = LocalContext.current
@@ -303,7 +320,7 @@ fun LogScreen(back: () -> Unit) {
             }
             Box(Modifier.weight(1f)) {
                 BigButton(stringResource(R.string.share)) {
-                    c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, log.joinToString("\n")), null))
+                    LogFile.send(c, "WM-log.txt", log.joinToString("\n"))
                 }
             }
         }

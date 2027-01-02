@@ -2,8 +2,8 @@
 # Build Psiphon's tunnel core (GPL-3.0, github.com/Psiphon-Labs/psiphon-tunnel-core)
 # from a pinned commit and place it into jniLibs as libpsiphon.so.
 # wm.patch: the local SOCKS proxy asks for a login (WM_PROXY_AUTH).
-# For Android itself and not for Linux as the other cores: WebRTC (Conduit) looks
-# at the phone's interfaces in a way that Android forbids to Linux programs.
+# For Android itself and not for Linux as the other cores: it looks up names
+# through the phone, and knows where Android keeps its certificates.
 # A second one, for the live test on the build machine, goes to tools/psiphon/host.
 set -euo pipefail
 COMMIT="515c9365b86dda204e0759e870f2ba6690e043f4"
@@ -24,7 +24,7 @@ gofmt -l psiphon/wm.go psiphon/socksProxy.go | (! grep .)
 # the very Go they test it with: parts of it reach into Go's own TLS
 GOTOOLCHAIN="$(sed -n 's/^toolchain //p' go.mod)"
 export GOTOOLCHAIN GOFLAGS=-mod=vendor
-TAGS=PSIPHON_ENABLE_REFRACTION_NETWORKING # Conjure
+TAGS=PSIPHON_DISABLE_INPROXY # no Conduit: it needs settings we do not have, and is large
 build() { # abi goarch clang [goarm]
   mkdir -p "$JNI/$1"
   CGO_ENABLED=1 GOOS=android GOARCH="$2" GOARM="${4:-}" CC="$CC_DIR/$3-clang" \

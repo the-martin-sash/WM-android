@@ -254,11 +254,12 @@ class EngineTest {
     @Test fun psiphonConfigAndNotices() {
         val all = Wrap.entries.flatMap { it.protocols.toList() }
         assertEquals(all.size, all.toSet().size)
-        assertEquals(Wrap.CONDUIT, Wrap.of("INPROXY-WEBRTC-OSSH"))
+        assertEquals(Wrap.CDN_HTTPS, Wrap.of("FRONTED-MEEK-OSSH"))
         assertEquals(null, Wrap.of("?"))
         val c = MiniJson.parseObject(Psiphon.config(java.io.File("/x"), listOf(Wrap.OSSH, Wrap.QUIC), listOf(Wrap.QUIC, Wrap.TLS), "WIFI", 1080, false))!!
         assertEquals(listOf("OSSH", "QUIC-OSSH"), c["LimitTunnelProtocols"])
         assertEquals(listOf("QUIC-OSSH"), c["InitialLimitTunnelProtocols"])
+        assertEquals(true, c["DisableTactics"])
         assertTrue("DisableReplay" !in c)
         val n = Psiphon.parse("""{"data":{"diagnosticID":"a","protocol":"OSSH"},"noticeType":"ActiveTunnel","timestamp":"t"}""")!!
         assertEquals("ActiveTunnel", n.first)

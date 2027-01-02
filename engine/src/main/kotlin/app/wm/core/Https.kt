@@ -147,8 +147,8 @@ object Http {
     }
 
     /** Download up to [maxMs]; bytes per second, 0 when it failed. */
-    fun speed(host: String, path: String, dialer: Dialer, maxMs: Long): Long = try {
-        open(host, dialer, 5_000) { out, inp ->
+    fun speed(host: String, path: String, dialer: Dialer, maxMs: Long, openMs: Int = 5_000): Long = try {
+        open(host, dialer, openMs) { out, inp ->
             out.write("GET $path HTTP/1.1\r\nHost: $host\r\nUser-Agent: Mozilla/5.0\r\nConnection: close\r\n\r\n".toByteArray())
             out.flush()
             val a = readHead(inp)

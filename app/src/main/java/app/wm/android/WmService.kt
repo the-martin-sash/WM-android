@@ -396,9 +396,8 @@ class WmService : VpnService() {
             return try {
                 while (CheckService.state.value.now != null) round.sleep(200) // its core has the files
                 if (!free(socks)) newSocks()
-                // Conduit takes long and has no servers for a build like ours as a rule: only when the check found it working
-                val good = store.wraps(net.key)
-                val l = CheckService.psiphon(this@WmService).open(Wrap.entries.filter { it != Wrap.CONDUIT || it in good }, good, CheckService.networkId(net), 5 * 60_000, round, socks)
+                val good = store.wraps(net.key).ifEmpty { listOf(Wrap.CDN_HTTPS) }
+                val l = CheckService.psiphon(this@WmService).open(Wrap.entries.toList(), good, CheckService.networkId(net), 5 * 60_000, round, socks)
                 val how = Wrap.of(l.protocol)?.title ?: l.protocol
                 store.psiphonLast = listOfNotNull(how, l.region).joinToString()
                 Wm.note("Psiphon: connected, $how, server in ${l.region ?: "?"}, ${l.ms / 1000} s")

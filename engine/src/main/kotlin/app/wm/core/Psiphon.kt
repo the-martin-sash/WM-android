@@ -2,8 +2,16 @@ package app.wm.core
 
 import java.io.File
 
-/** A way Psiphon hides its SSH; [protocols]: its own names for it. TapDance is missing: the core itself refuses it by now. */
+/**
+ * A way Psiphon hides its SSH; [protocols]: its own names for it. The three over
+ * a CDN come first: in January 2027 CDN_HTTPS was the only one that got through
+ * on MegaFon's mobile network. Conduit, Conjure and LIGHT are missing, they need
+ * settings Psiphon gives only to its own apps; TapDance the core itself refuses.
+ */
 enum class Wrap(val title: String, vararg val protocols: String) {
+    CDN_HTTPS("CDN, HTTPS", "FRONTED-MEEK-OSSH"),
+    CDN_HTTP("CDN, HTTP", "FRONTED-MEEK-HTTP-OSSH"),
+    CDN_QUIC("CDN, QUIC", "FRONTED-MEEK-QUIC-OSSH"),
     OSSH("OSSH", "OSSH"),
     TLS("TLS-OSSH", "TLS-OSSH"),
     QUIC("QUIC-OSSH", "QUIC-OSSH"),
@@ -11,18 +19,7 @@ enum class Wrap(val title: String, vararg val protocols: String) {
     SSH("SSH", "SSH"),
     MEEK_HTTP("MEEK, HTTP", "UNFRONTED-MEEK-OSSH"),
     MEEK_HTTPS("MEEK, HTTPS", "UNFRONTED-MEEK-HTTPS-OSSH"),
-    MEEK_TICKET("MEEK, HTTPS + ticket", "UNFRONTED-MEEK-SESSION-TICKET-OSSH"),
-    CDN_HTTPS("CDN, HTTPS", "FRONTED-MEEK-OSSH"),
-    CDN_HTTP("CDN, HTTP", "FRONTED-MEEK-HTTP-OSSH"),
-    CDN_QUIC("CDN, QUIC", "FRONTED-MEEK-QUIC-OSSH"),
-    /** Through the phone or computer of a volunteer. */
-    CONDUIT(
-        "Conduit, WebRTC", "INPROXY-WEBRTC-OSSH", "INPROXY-WEBRTC-TLS-OSSH", "INPROXY-WEBRTC-QUIC-OSSH", "INPROXY-WEBRTC-SHADOWSOCKS-OSSH", "INPROXY-WEBRTC-SSH",
-        "INPROXY-WEBRTC-UNFRONTED-MEEK-OSSH", "INPROXY-WEBRTC-UNFRONTED-MEEK-HTTPS-OSSH", "INPROXY-WEBRTC-UNFRONTED-MEEK-SESSION-TICKET-OSSH",
-        "INPROXY-WEBRTC-FRONTED-MEEK-OSSH", "INPROXY-WEBRTC-FRONTED-MEEK-HTTP-OSSH", "INPROXY-WEBRTC-FRONTED-MEEK-QUIC-OSSH"
-    ),
-    CONJURE("Conjure", "CONJURE-OSSH"),
-    LIGHT("LIGHT, TLS / QUIC", "LIGHT-TLS-TLS-SSH", "LIGHT-TLS-QUIC-SSH", "LIGHT-QUIC-TLS-SSH", "LIGHT-QUIC-QUIC-SSH");
+    MEEK_TICKET("MEEK, HTTPS + ticket", "UNFRONTED-MEEK-SESSION-TICKET-OSSH");
 
     companion object {
         fun of(protocol: String?): Wrap? = entries.firstOrNull { protocol in it.protocols }
@@ -72,8 +69,6 @@ class Psiphon(private val env: Env, private val dir: File, private val servers: 
     }
 
     class NoServers : Exception("no servers")
-    /** There are servers, but the core has not tried one: it lacks settings that Psiphon gives out itself, for Conduit say. */
-    class NoSettings : Exception("the core has no settings for it")
 
     /** A working tunnel, how the core reached it and the time it took. */
     class Link(val tunnel: Tunnel, val protocol: String, val region: String?, val ms: Long)
@@ -120,7 +115,7 @@ class Psiphon(private val env: Env, private val dir: File, private val servers: 
         } catch (e: Exception) {
             cancel.check()
             env.log("Psiphon, ${if (wraps.size == 1) wraps[0].title else "all wrappings"}: ${ear.summary()}")
-            if (idleNow.get()) throw if (ear.servers > 0) NoSettings() else NoServers()
+            if (idleNow.get()) throw NoServers()
             if (e is CoreFailed && "connected, but" !in e.message.orEmpty()) throw CoreFailed(if (passed() >= timeoutMs) "no connection in ${timeoutMs / 1000} s" else e.message!!, false)
             throw e
         } finally {
@@ -130,7 +125,7 @@ class Psiphon(private val env: Env, private val dir: File, private val servers: 
     }
 
     /** What came of one wrapping; [ms] < 0: it did not connect, and [why]. */
-    class Result(val wrap: Wrap, val ms: Long, val noServers: Boolean = false, val noSettings: Boolean = false, val why: String = "", val region: String? = null, val kbits: Long = 0, val telegram: Boolean = false, val youtube: Boolean = false) {
+    class Result(val wrap: Wrap, val ms: Long, val noServers: Boolean = false, val why: String = "", val region: String? = null, val kbits: Long = 0, val telegram: Boolean = false, val youtube: Boolean = false) {
         val works get() = ms >= 0
         override fun toString() = wrap.title + ": " + if (!works) why
             else "connected in ${ms / 1000} s, server in ${region ?: "?"}, $kbits kbit/s, Telegram ${if (telegram) "yes" else "no"}, YouTube ${if (youtube) "yes" else "no"}"
@@ -144,8 +139,8 @@ class Psiphon(private val env: Env, private val dir: File, private val servers: 
             val telegram = Reach.telegram(d)
             val youtube = Reach.youtube(d)
             // Cloudflare turns some of Psiphon's addresses away
-            var speed = Http.speed(Scanner.SPEED_HOST, "/__down?bytes=5000000", d, 6_000) * 8 / 1000
-            if (speed == 0L) speed = Http.speed("dl.google.com", "/android/repository/platform-tools-latest-linux.zip", d, 6_000) * 8 / 1000
+            var speed = Http.speed(Scanner.SPEED_HOST, "/__down?bytes=5000000", d, 10_000, 25_000) * 8 / 1000
+            if (speed == 0L) speed = Http.speed("dl.google.com", "/android/repository/platform-tools-latest-linux.zip", d, 10_000, 25_000) * 8 / 1000
             cancel.check()
             Result(wrap, l.ms, region = l.region, kbits = speed, telegram = telegram, youtube = youtube)
         } finally {
@@ -155,8 +150,6 @@ class Psiphon(private val env: Env, private val dir: File, private val servers: 
         throw e
     } catch (e: NoServers) {
         Result(wrap, -1, noServers = true, why = e.message!!)
-    } catch (e: NoSettings) {
-        Result(wrap, -1, noSettings = true, why = e.message!!)
     } catch (e: Exception) {
         cancel.check()
         Result(wrap, -1, why = e.message ?: e.toString())
@@ -164,6 +157,8 @@ class Psiphon(private val env: Env, private val dir: File, private val servers: 
 
     companion object {
         private val NOWHERE = Way(true, "0.0.0.0", 443, "")
+        /** So many attempts with the favourites, several rounds of the few servers behind a CDN, then all the wrappings. */
+        private const val FIRST_TRIES = 30
         private const val IDLE_MS = 45_000L
         private const val READY = "\"data\":{\"count\":1},\"noticeType\":\"Tunnels\""
         private const val LOST = "\"data\":{\"count\":0},\"noticeType\":\"Tunnels\""
@@ -195,11 +190,14 @@ class Psiphon(private val env: Env, private val dir: File, private val servers: 
                 "LocalSocksProxyPort" to port, "DisableLocalHTTPProxy" to true,
                 "NetworkID" to network,
                 "LimitTunnelProtocols" to names(wraps),
+                // What Psiphon sends for a country and a network overrides the wrappings chosen here,
+                // also in every later start: a check of one wrapping then tried all of them
+                "DisableTactics" to true,
                 "EmitDiagnosticNotices" to true
             ).also {
                 if (begin.isNotEmpty()) {
                     it["InitialLimitTunnelProtocols"] = names(begin)
-                    it["InitialLimitTunnelProtocolsCandidateCount"] = 200
+                    it["InitialLimitTunnelProtocolsCandidateCount"] = FIRST_TRIES
                 }
                 if (fresh) it["DisableReplay"] = true
             })
