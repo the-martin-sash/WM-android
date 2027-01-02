@@ -279,4 +279,5 @@
     <string name="warp2_auto_note">Самый быстрый шлюз</string>
     <string name="warp2_fast">Быстро</string>
     <string name="warp2_slow">Медленнее</string>
+    <string name="fail_psiphon_hint">Я продолжаю пробовать. Ещё можно вернуться на WARP.</string>
 </resources>
