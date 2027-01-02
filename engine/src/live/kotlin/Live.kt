@@ -133,6 +133,17 @@ fun main(args: Array<String>) {
         } catch (e: Exception) { println("        speed: ${e.message}"); 0L }
         return "${x.place()} for Cloudflare, ${ask("api.country.is", "/")} for others, $speed Mbit/s from GitHub"
     }
+    step("Telegram and YouTube through Opera") {
+        val (t, _) = Tunnel.open(env, account, ways[0], false, 12_000, cancel)
+        try {
+            println("        plain WARP: ${messengers(t, t)}")
+            for (r in listOf("EU", "AM")) try {
+                val x = Tunnel.openOpera(env, r, t, cancel).first
+                try { println("        Opera $r: ${messengers(x, t)}") } finally { x.stop() }
+            } catch (e: Exception) { println("        Opera $r: ${e.message}") }
+        } finally { t.stop() }
+        "see above"
+    }
     step("WARP inside WARP") {
         val (t, _) = Tunnel.open(env, account, ways[0], false, 12_000, cancel)
         try {
@@ -194,6 +205,54 @@ fun main(args: Array<String>) {
     }
     println(if (bad == 0) "all passed" else "$bad failed")
     System.exit(if (bad == 0) 0 else 1)
+}
+
+/** What Telegram and YouTube need from the tunnel [x]; names are looked up through [dns]. */
+private fun messengers(x: Tunnel, dns: Tunnel): String {
+    val d = Dialers.socks(x.socks)
+    fun timed(name: String, block: () -> String): java.util.concurrent.FutureTask<String> {
+        val f = java.util.concurrent.FutureTask {
+            val s = System.nanoTime()
+            val r = try { block() } catch (e: Exception) { "NO, ${e.message ?: e}".take(150) }
+            "\n            $name: $r, ${(System.nanoTime() - s) / 1_000_000} ms"
+        }
+        Thread(f).start()
+        return f
+    }
+    /** Telegram's first question to its server, as the app asks it. */
+    fun telegram(ip: String, port: Int): String = d.dial(ip, port, 10_000).use { s ->
+        s.soTimeout = 8_000
+        val b = java.nio.ByteBuffer.allocate(48).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        b.putInt(-0x11111112).putInt(40).putLong(0).putLong((System.currentTimeMillis() / 1000) shl 32).putInt(20).putInt(0xbe7e8ef1.toInt()).put(ByteArray(16) { it.toByte() })
+        s.getOutputStream().write(b.array())
+        val a = ByteArray(28); var n = 0
+        while (n < a.size) { val r = s.getInputStream().read(a, n, a.size - n); if (r < 0) break; n += r }
+        val code = if (n == 28) java.nio.ByteBuffer.wrap(a).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(24) else 0
+        if (code == 0x05162463) "ok, Telegram answers" else "connected, but the answer is $n bytes"
+    }
+    fun web(host: String, path: String, at: String = host) = Http.request("GET", host, path, Dialer { _, p, w -> d.dial(at, p, w) }, timeoutMs = 10_000).let { "HTTP/${it.code}, ${it.body.size} bytes" }
+    val all = ArrayList<java.util.concurrent.FutureTask<String>>()
+    for (ip in listOf("149.154.175.50", "149.154.167.51", "149.154.167.91", "91.108.56.130")) for (p in listOf(443, 80, 5222)) all += timed("telegram $ip:$p") { telegram(ip, p) }
+    val out = StringBuilder()
+    all.forEach { out.append(it.get()) }
+    for (h in listOf("web.telegram.org", "www.youtube.com", "youtubei.googleapis.com", "i.ytimg.com", "redirector.googlevideo.com", "www.google.com")) {
+        val path = if ("youtubei" in h || "googlevideo" in h || h == "www.youtube.com") "/generate_204" else "/"
+        out.append(timed("$h by name") { web(h, path) }.get())
+        val ip = try { Doh.over(Dialers.socks(dns.socks), h).firstOrNull { ':' !in it } } catch (_: Exception) { null }
+        if (ip != null) out.append(timed("$h by address $ip") { web(h, path, ip) }.get())
+    }
+    for ((ip, host) in listOf("1.1.1.1" to "one.one.one.one", "8.8.8.8" to "dns.google")) out.append(timed("another address, $ip:443") { web(host, "/", ip) }.get())
+    for (p in listOf(853, 80, 5228, 8443)) out.append(timed("port $p") { d.dial(if (p == 5228) "mtalk.google.com" else if (p == 853) "dns.google" else "www.cloudflare.com", p, 10_000).close(); "connects" }.get())
+    out.append(timed("YouTube player") {
+        val body = """{"videoId":"jNQXAC9IVRw","context":{"client":{"clientName":"ANDROID","clientVersion":"20.10.38","androidSdkVersion":34,"hl":"en"}}}"""
+        val r = Http.request("POST", "youtubei.googleapis.com", "/youtubei/v1/player", d, mapOf("Content-Type" to "application/json", "User-Agent" to "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip"), body, 15_000)
+        val status = Regex("\"playabilityStatus\":\\s*\\{.{0,260}", RegexOption.DOT_MATCHES_ALL).find(r.text)?.value.orEmpty().replace(Regex("\\s+"), " ")
+        val cdn = Regex("https://[a-z0-9-]+\\.googlevideo\\.com").find(r.text)?.value?.drop(8)
+        "HTTP/${r.code}, $status; video server $cdn: " + if (cdn == null) "none" else try { web(cdn, "/generate_204") } catch (e: Exception) { "NO, ${e.message}" }
+    }.get())
+    val many = (1..30).map { timed("") { web("i.ytimg.com", "/vi/jNQXAC9IVRw/hqdefault.jpg") } }.map { it.get() }
+    out.append("\n            30 pictures at once: ${many.count { "HTTP/200" in it }} came, ").append(many.firstOrNull { "HTTP/200" !in it }?.trim().orEmpty())
+    return out.toString()
 }
 
 /** Which sites answer through [x], and what they see. */
