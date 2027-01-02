@@ -22,7 +22,7 @@ build() { # abi rust-target clang-prefix
   export "CARGO_TARGET_${up}_LINKER=$CC_DIR/$cc-clang"
   export "CC_${cc_var}=$CC_DIR/$cc-clang"
   export "AR_${cc_var}=$CC_DIR/llvm-ar"
-  ( cd "$CRATE" && cargo build --release --target "$t" )
+  ( cd "$CRATE" && cargo build --release --locked --target "$t" )
   mkdir -p "$JNI/$abi"
   cp "$CRATE/target/$t/release/wmtor" "$JNI/$abi/libtor.so"
   echo "built tor $abi: $(stat -c %s "$JNI/$abi/libtor.so") bytes, $(gzip -9c "$JNI/$abi/libtor.so" | wc -c) packed"
@@ -31,3 +31,6 @@ build() { # abi rust-target clang-prefix
 build arm64-v8a   aarch64-linux-android   aarch64-linux-android24
 build armeabi-v7a armv7-linux-androideabi armv7a-linux-androideabi24
 build x86_64      x86_64-linux-android    x86_64-linux-android24
+# the same for the live test on the build machine
+( cd "$CRATE" && RUSTFLAGS= cargo build --release --locked )
+mkdir -p "$ROOT/tools/tor/host" && cp "$CRATE/target/release/wmtor" "$ROOT/tools/tor/host/libtor.so"

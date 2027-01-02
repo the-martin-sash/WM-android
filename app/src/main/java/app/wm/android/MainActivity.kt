@@ -99,7 +99,13 @@ class MainActivity : ComponentActivity() {
             fun showTor(on: Boolean) {
                 tor = on
                 store.tor = on
-                if (!on && exit == Exit.TOR) go(Exit.WARP)
+                if (!on && exit == Exit.TOR) go(Exit.CLOUDFLARE)
+            }
+            var torCountry by remember { mutableStateOf(store.torCountry) }
+            fun pickTorCountry(cc: String?) {
+                torCountry = cc
+                store.torCountry = cc
+                if (exit == Exit.TOR && Wm.state.value.stage != Stage.OFF) connect()
             }
             fun leaveApps() {
                 screen = Screen.MAIN
@@ -120,14 +126,16 @@ class MainActivity : ComponentActivity() {
                 when (screen) {
                     Screen.APPS -> leaveApps()
                     Screen.UPDATE -> leaveUpdate()
-                    else -> screen = if (screen == Screen.SETTINGS) Screen.MAIN else Screen.SETTINGS
+                    else -> screen = if (screen == Screen.SETTINGS || screen == Screen.HELP) Screen.MAIN else Screen.SETTINGS
                 }
             }
             WmTheme {
                 when (screen) {
                     Screen.MAIN -> MainScreen(
                         state, !hasAccount, appsSummary(remember(screen, resumed, state.stage) { AppsRule.of(this, store) }), pause, found?.name?.takeIf { it != skipped }, { openUpdate(Screen.MAIN) }, ::press, { screen = Screen.SETTINGS }, ::pickFile,
-                        onApps = { screen = Screen.APPS }, exit = exit, spare = listOfNotNull(Exit.TOR.takeIf { tor }), warpCountry = warpCountry, onWarpCountry = ::pickCountry, onExit = ::go, onPause = { pause = it; store.pause = it },
+                        onApps = { screen = Screen.APPS }, exit = exit, spare = listOfNotNull(Exit.TOR.takeIf { tor }), countryOf = { if (it == Exit.TOR) torCountry else warpCountry },
+                        onCountry = { e, cc -> if (e == Exit.TOR) pickTorCountry(cc) else pickCountry(cc) }, onHelp = { screen = Screen.HELP },
+                        onTor = { showTor(true); go(Exit.TOR) }, onExit = ::go, onPause = { pause = it; store.pause = it },
                         onAuto = { store.backToAuto(); connect() }, onDonate = { donate(this) }
                     )
                     Screen.APPS -> AppsScreen(store, ::leaveApps)
@@ -172,6 +180,7 @@ class MainActivity : ComponentActivity() {
                         if (Wm.state.value.stage != Stage.OFF) Wm.send(this, WmService.STOP)
                         TorCheckService.start(this)
                     }
+                    Screen.HELP -> HelpScreen { screen = Screen.MAIN }
                     Screen.LOG -> LogScreen { screen = Screen.SETTINGS }
                     Screen.ABOUT -> AboutScreen { screen = Screen.SETTINGS }
                 }

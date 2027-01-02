@@ -2,92 +2,131 @@ package app.wm.core
 
 import java.io.File
 
-/**
- * Tor as the last-resort exit, reached only through a Snowflake bridge (libtor.so
- * is wmtor, an Arti front; libsnowflake.so is the pluggable transport it runs).
- * Two ways to meet Snowflake's broker, matching what a phone in Russia could
- * reach: [FRONTED] hidden behind Fastly, [AMP] behind Google's AMP cache. It is
- * slow and carries TCP and names only (no UDP), for when neither WARP nor WARP²
- * get through.
- */
+/** How Snowflake's broker is asked for a volunteer's proxy: behind a CDN, or through Google's AMP cache. */
 enum class Mode(val title: String, val arg: String) {
     FRONTED("Snowflake", "fronted"),
     AMP("Snowflake AMP", "amp"),
 }
 
 /**
- * Runs wmtor (Tor over Snowflake) as one more core. [dir] holds Arti's cache and
- * state and is used by one core at a time; [pt]: the snowflake-client binary.
+ * Tor as the last resort when WARP is blocked, reached only over Snowflake:
+ * libtor.so is tools/tor/wmtor on Arti and runs libsnowflake.so ([pt]) itself.
+ * TCP and names only. [dir] holds Arti's files and is used by one core at a time.
  */
 class Tor(private val env: Env, private val dir: File, private val pt: File) {
-    /** A working tunnel, which rendezvous reached it and the time it took. */
+    /** A working tunnel, how it came about and the time it took. */
     class Link(val tunnel: Tunnel, val mode: Mode, val ms: Long)
 
-    /** What came of one rendezvous; [ms] < 0: it did not connect, and [why]. */
+    /** What came of one way; [ms] < 0: it did not connect, and [why]. */
     class Result(val mode: Mode, val ms: Long, val why: String = "") {
         val works get() = ms >= 0
         override fun toString() = mode.title + ": " + if (works) "connected in ${ms / 1000} s" else why
     }
 
+    private class NoExit(message: String) : Exception(message)
+
     /**
-     * Connects with the first of [modes] that comes up within [timeoutMs] each.
-     * Tor takes its time: bootstrapping a circuit over Snowflake is tens of seconds.
+     * Connects with the first of [modes] that gets through. [country]: where the
+     * sites should see us; when no relay there answers, any other will do.
      */
-    fun open(modes: List<Mode>, timeoutMs: Long, cancel: Cancel, socks: LocalSocks = Net.newSocks()): Link {
-        dir.mkdirs()
-        if (!pt.exists()) throw IllegalStateException("snowflake is missing")
+    fun open(modes: List<Mode>, country: String?, cancel: Cancel, socks: LocalSocks = Net.newSocks(), timeoutMs: Long = 6 * 60_000): Link {
         var last: Exception = IllegalStateException("no attempt")
         for (mode in modes) {
-            cancel.check()
-            val from = System.nanoTime()
-            try {
-                val core = Core.start(
-                    env, Core.TOR,
-                    listOf("127.0.0.1:${socks.port}", mode.arg, File(dir, "cache").absolutePath, File(dir, "state").absolutePath, pt.absolutePath),
-                    mapOf("WM_PROXY_AUTH" to "${socks.username}:${socks.password}"),
-                    "WMTOR READY", timeoutMs, cancel
-                )
-                val t = Tunnel(NOWHERE, socks, core, "")
-                try {
-                    for (i in 0..3) {
-                        if (t.check(12_000) != null) {
-                            cancel.check()
-                            return Link(t, mode, (System.nanoTime() - from) / 1_000_000)
-                        }
-                        cancel.sleep(1_000)
-                    }
-                    throw CoreFailed("connected, but no answer (${t.lastError})", false)
-                } catch (e: Exception) {
-                    t.stop()
-                    throw e
-                }
-            } catch (e: Cancelled) {
-                throw e
+            var want = country
+            while (true) try {
+                return open(mode, want, cancel, socks, timeoutMs)
             } catch (e: Exception) {
                 cancel.check()
                 env.log("Tor, ${mode.title}: ${e.message}")
                 last = e
+                if (e !is NoExit || want == null) break
+                env.log("Tor: no exit in $want, taking any country")
+                want = null
             }
         }
         throw last
     }
 
-    /** One rendezvous by itself: does it bring up a circuit here. */
-    fun check(mode: Mode, cancel: Cancel, timeoutMs: Long = 150_000): Result = try {
-        val l = open(listOf(mode), timeoutMs, cancel)
+    private fun open(mode: Mode, country: String?, cancel: Cancel, socks: LocalSocks, timeoutMs: Long): Link {
+        dir.mkdirs()
+        val from = System.nanoTime()
+        // The first start loads megabytes over a slow line: it may go on as long as something moves
+        val own = Cancel()
+        val done = java.util.concurrent.atomic.AtomicBoolean()
+        val moved = java.util.concurrent.atomic.AtomicLong(from)
+        var shown = ""
+        Thread({
+            try {
+                while (!done.get()) {
+                    own.sleep(1_000)
+                    if (System.nanoTime() - moved.get() > STALL_MS * 1_000_000) own.cancel()
+                }
+            } catch (_: Exception) {}
+        }, "tor-stall").apply { isDaemon = true }.start()
         try {
-            Result(mode, l.ms)
+            return cancel.guard({ own.cancel() }) {
+                val core = Core.start(
+                    env, Core.TOR,
+                    listOf("${socks.host}:${socks.port}", mode.arg, File(dir, "cache").absolutePath, File(dir, "state").absolutePath, pt.absolutePath),
+                    mapOf("WM_PROXY_AUTH" to "${socks.username}:${socks.password}", "WM_COUNTRY" to country.orEmpty()),
+                    "WMTOR READY", timeoutMs, own
+                ) { line ->
+                    if (PROGRESS in line) {
+                        moved.set(System.nanoTime())
+                        val step = line.substringAfter(PROGRESS)
+                        if (step != shown) { shown = step; env.log("Tor: ${step.take(160)}") }
+                    }
+                }
+                done.set(true)
+                val t = Tunnel(NOWHERE, socks, core, "")
+                try {
+                    // a request takes its time, a cancelled one need not
+                    cancel.guard({ Thread { t.stop() }.start() }) {
+                        for (i in 0..2) {
+                            if (t.check(WAIT_MS) != null) return@guard true
+                            cancel.sleep(1_000)
+                        }
+                        false
+                    }.also { cancel.check(); if (it) return@guard Link(t, mode, (System.nanoTime() - from) / 1_000_000) }
+                    throw NoExit("connected, but no answer (${t.lastError}; ${core.lastLine()})")
+                } catch (e: Exception) {
+                    t.stop()
+                    throw e
+                }
+            }
+        } catch (e: Cancelled) {
+            cancel.check()
+            throw CoreFailed("nothing moves for ${STALL_MS / 1000} s, stopped at ${shown.ifEmpty { "the start" }}", false)
         } finally {
-            l.tunnel.stop()
+            done.set(true)
         }
-    } catch (e: Cancelled) {
-        throw e
+    }
+
+    /** One way by itself: does it get through here. */
+    fun check(mode: Mode, cancel: Cancel): Result = try {
+        val l = open(listOf(mode), null, cancel)
+        l.tunnel.stop()
+        Result(mode, l.ms)
     } catch (e: Exception) {
         cancel.check()
         Result(mode, -1, why = e.message ?: e.toString())
     }
 
     companion object {
+        /** An answer through three relays and a volunteer's home line takes longer than through WARP. */
+        const val WAIT_MS = 20_000
+        private const val STALL_MS = 90_000L
+        private const val PROGRESS = "WMTOR PROGRESS "
+        private const val EXIT = "WMTOR EXIT "
         private val NOWHERE = Way(true, "0.0.0.0", 443, "")
+
+        /** Countries with many of Tor's exits, for the choice on the main screen. */
+        val COUNTRIES = listOf("DE", "NL", "US", "SE", "FR", "AT", "CH", "PL", "RO", "GB", "FI", "CA")
+
+        /** Where the traffic leaves now; Cloudflare itself only says "Tor" to that. */
+        fun country(t: Tunnel): String? = t.core.said(EXIT)?.trim()?.takeIf { Regex("[A-Z]{2}").matches(it) }
+
+        /** The one that worked last goes first. */
+        fun order(last: String?): List<Mode> = Mode.entries.sortedBy { if (it.name == last) 0 else 1 }
     }
 }

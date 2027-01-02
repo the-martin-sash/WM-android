@@ -10,3 +10,4 @@ app/src/main/jniLibs/
 .kotlin/
 tools/psiphon/host/
 app/src/main/assets/psiphon-servers.txt
+/tools/tor/host

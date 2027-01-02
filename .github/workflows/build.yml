@@ -24,6 +24,7 @@ jobs:
           path: |
             app/src/main/jniLibs
             tools/psiphon/host
+            tools/tor/host
           key: cores-${{ hashFiles('tools/usque/**', 'tools/opera/**', 'tools/awg/**', 'awg-helper/**', 'tools/psiphon/build-core.sh', 'tools/psiphon/wm.patch', 'tools/tor/**') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/setup-go@v5
@@ -44,6 +45,8 @@ jobs:
         with: { name: cores, path: app/src/main/jniLibs, retention-days: 3 }
       - uses: actions/upload-artifact@v4
         with: { name: psiphon-host, path: tools/psiphon/host, retention-days: 3 }
+      - uses: actions/upload-artifact@v4
+        with: { name: tor-host, path: tools/tor/host, retention-days: 3 }
 
   engine:
     name: engine and the real WARP
@@ -59,6 +62,8 @@ jobs:
       # the one inside the APK is for Android only
       - uses: actions/download-artifact@v4
         with: { name: psiphon-host, path: app/src/main/jniLibs/x86_64 }
+      - uses: actions/download-artifact@v4
+        with: { name: tor-host, path: app/src/main/jniLibs/x86_64 }
       - run: python3 tools/psiphon/servers.py psiphon-servers.txt
       - run: ./gradlew :engine:test --stacktrace
       - run: chmod +x app/src/main/jniLibs/x86_64/* && ./gradlew :engine:live -q -Pcores="$PWD/app/src/main/jniLibs/x86_64" -Pservers="$PWD/psiphon-servers.txt"
@@ -79,6 +84,9 @@ jobs:
       - uses: actions/setup-java@v4
         with: { java-version: '21', distribution: temurin }
       - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with: { name: tor-host, path: tor-host }
+      - run: cp tor-host/snowflake-LICENSE.txt licenses/snowflake.txt
       - run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;29.0.14206865" "platforms;android-36" >/dev/null
       - run: python3 tools/psiphon/servers.py app/src/main/assets/psiphon-servers.txt
       - id: v

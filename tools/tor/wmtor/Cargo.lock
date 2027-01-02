@@ -137,6 +137,7 @@ dependencies = [
  "tor-dircommon",
  "tor-dirmgr",
  "tor-error",
+ "tor-geoip",
  "tor-guardmgr",
  "tor-keymgr",
  "tor-linkspec",
@@ -2940,6 +2941,7 @@ checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
 dependencies = [
  "log",
  "once_cell",
+ "ring",
  "rustls-pki-types",
  "rustls-webpki",
  "subtle",
@@ -3991,6 +3993,7 @@ dependencies = [
  "tor-config",
  "tor-dircommon",
  "tor-error",
+ "tor-geoip",
  "tor-guardmgr",
  "tor-linkspec",
  "tor-memquota",
@@ -4167,6 +4170,7 @@ dependencies = [
  "tor-dirclient",
  "tor-dircommon",
  "tor-error",
+ "tor-geoip",
  "tor-guardmgr",
  "tor-llcrypto",
  "tor-netdir",
@@ -4208,6 +4212,24 @@ dependencies = [
  "thiserror 2.0.32",
  "void",
 ]
+
+[[package]]
+name = "tor-geoip"
+version = "0.46.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "44edc23691fc20335a864ab721993735258ccd38125100dbd9fc94cd4ae35384"
+dependencies = [
+ "derive_more",
+ "rangemap",
+ "thiserror 2.0.32",
+ "tor-geoip-db",
+]
+
+[[package]]
+name = "tor-geoip-db"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0148a9a955ce4636b949900949aaec01f19210997f1b36b690ff4e524b962751"
 
 [[package]]
 name = "tor-guardmgr"
@@ -4496,6 +4518,7 @@ dependencies = [
  "thiserror 2.0.32",
  "tor-basic-utils",
  "tor-error",
+ "tor-geoip",
  "tor-linkspec",
  "tor-llcrypto",
  "tor-netdoc",
@@ -4707,6 +4730,7 @@ dependencies = [
  "rand 0.10.5",
  "serde",
  "tor-basic-utils",
+ "tor-geoip",
  "tor-linkspec",
  "tor-netdir",
  "tor-netdoc",
@@ -5402,8 +5426,15 @@ dependencies = [
  "anyhow",
  "arti-client",
  "futures",
+ "rustls",
  "tokio",
+ "tor-error",
+ "tor-geoip",
+ "tor-linkspec",
+ "tor-proto",
  "tor-rtcompat",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

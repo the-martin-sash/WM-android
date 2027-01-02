@@ -181,6 +181,16 @@ fun main(args: Array<String>) {
     step("a dead address fails in time") {
         try { Tunnel.open(env, account, Way(false, "192.0.2.1", 443, ""), false, 5_000, cancel); error("connected?") } catch (e: CoreFailed) { e.message!! }
     }
+    var tor = 0
+    for (m in Mode.entries) println("      " + try {
+        val l = Tor(env, File("build/live/tor"), File(args[0], Core.SNOWFLAKE)).open(listOf(m), "DE", cancel)
+        try {
+            val kbits = Http.speed("speed.cloudflare.com", "/__down?bytes=3000000", Dialers.socks(l.tunnel.socks), 20_000, 30_000) * 8 / 1000
+            tor++
+            "${m.title}: ${l.ms / 1000} s, asked for DE, leaves from ${Tor.country(l.tunnel)}, $kbits kbit/s"
+        } finally { l.tunnel.stop() }
+    } catch (e: Exception) { "${m.title}: ${e.message}" })
+    step("Tor over Snowflake, one way at least") { check(tor > 0); "$tor of 2" }
     println(if (bad == 0) "all passed" else "$bad failed")
     System.exit(if (bad == 0) 0 else 1)
 }

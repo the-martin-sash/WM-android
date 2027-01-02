@@ -82,6 +82,7 @@ class TorCheckService : Service() {
                 if (watch.current?.key != net.key) Wm.note("The network has changed to ${watch.current?.key}")
             }
             _state.value = TorCheckState(null, done, net.key)
+            done.filter { it.works }.minByOrNull { it.ms }?.let { store.torMode = it.mode.name }
             store.torLast = done.firstOrNull { it.works }?.let { "${it.mode.title}, ${it.ms / 1000} s" } ?: getString(R.string.tor_none_short)
             Wm.note("Check of Tor: ${done.count { it.works }} of ${done.size} work")
         } finally {

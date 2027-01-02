@@ -339,23 +339,48 @@ ok "connects with a chosen country" 'wait_for ON 150 && [ "$(chosen)" = WARP ]';
 tap "$(t 'Страна выхода' 'Exit country')"; sleep 2; tap "$(t Автоматически Automatically)"; sleep 3
 ok "back to automatic country" 'wait_for ON 120 && [ "$(chosen)" = WARP ]'
 
-# Tor is hidden behind a settings toggle; Psiphon is hidden from the UI for now.
-# A real Tor connection over Snowflake is too slow and flaky for the emulator,
-# so only the switch is checked here, not that it reaches the network.
-tap "$(t Настройки Settings)"; sleep 2
-adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
-ok "the Psiphon mode is gone from settings" '! adb shell cat /sdcard/u.xml | grep -qE "Режим Psiphon|Psiphon mode"'
-reach "$(t 'Режим Tor' 'Tor mode')"; sleep 1; shot tor-setting
-adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
-ok "there is a Check of Tor item" 'adb shell cat /sdcard/u.xml | grep -qE "Проверка Tor|Check of Tor"'
-adb shell input keyevent BACK; sleep 2; shot main-tor
-adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
-ok "a Tor button appears on the switch" 'adb shell cat /sdcard/u.xml | grep -q "text=\"Tor\""'
-# turn it off again: the button goes away
+# --- help, and Tor: a button from the settings, its country, the offer when WARP is blocked
+page() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml; }
+tap "$(t Справка Help)"; sleep 2; shot help
+ok "help opens" 'page | grep -qE "Какое подключение выбрать|Which connection to choose"'
+adb shell input keyevent BACK; sleep 2
+ok "no Tor button at first" '! page | grep -q "text=\"Tor\""'
+tap "$(t Настройки Settings)"; sleep 2; reach "$(t 'Режим Tor' 'Tor mode')"; sleep 1; shot tor-setting
+ok "no Psiphon in the settings" '! page | grep -q "Psiphon"'
+adb shell input keyevent BACK; sleep 2
+ok "a Tor button appears" 'page | grep -q "text=\"Tor\""'; shot main-tor
 tap "$(t Настройки Settings)"; sleep 2; reach "$(t 'Режим Tor' 'Tor mode')"; sleep 1; adb shell input keyevent BACK; sleep 2
-adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
-ok "the Tor button is gone again" '! adb shell cat /sdcard/u.xml | grep -q "text=\"Tor\""'
-go_out WARP
+ok "and goes away" '! page | grep -q "text=\"Tor\""'
+go_out WARP; wait_for ON 60
+if [ $ROOT = 1 ]; then
+  adb shell input tap $LOGO; sleep 3
+  # everything WARP needs is closed: MASQUE and AmneziaWG; Tor's own ways stay open
+  # Cloudflare's addresses for WARP; over IPv6 nothing at all
+  NETS="162.159.192.0/22 162.159.196.0/22 188.114.96.0/22"
+  for n in $NETS; do adb shell iptables -w -I OUTPUT -d $n -j DROP; done; adb shell ip6tables -w -I OUTPUT -j DROP
+  adb shell input tap $LOGO; ok "a blocked WARP fails" 'wait_for FAIL 400'; sleep 2; shot tor-offer
+  ok "the notification offers Tor" 'adb shell dumpsys notification --noredact | grep -A60 "pkg=$P" | grep -qE "попробовать через Tor|to try Tor"'
+  # the logo moves here, and a dump needs a screen that stands still
+  adb shell settings put global animator_duration_scale 0; sleep 2
+  reach "$(t 'Попробовать через Tor' 'Try Tor')"; sleep 4; shot tor-try
+  ok "the offer chooses Tor" '[ "$(chosen)" = TOR ]'
+  adb shell settings put global animator_duration_scale 1
+  T0=$(date +%s)
+  # volunteers' proxies: how long it takes is not up to WM, so this one is only told
+  if wait_for ON 420; then
+    say "Tor connects after $(($(date +%s) - T0)) s"; sleep 8; shot on-tor
+    O="$(trace "" 20)"; echo "$O" | grep -E "^(HTTP|ip|loc|warp)|nc:"
+    ok "another app goes through Tor" 'echo "$O" | grep -q "^loc=T1"'
+    [ "$API" -ge 30 ] && ok "UDP does not leave past Tor" '[ "$(udp)" -lt 13 ]'
+    tap "$(t 'Страна выхода' 'Exit country')"; sleep 2; shot tor-country
+    tap "$(t Германия Germany)"; ok "Tor with a chosen country" 'sleep 3; wait_for ON 240'; sleep 8; shot on-tor-de; say "$(log | grep "exit=")"
+  else say "Tor did not connect here"; fi
+  log | grep "Tor" | tail -14 | cut -c1-230
+  for n in $NETS; do adb shell iptables -w -D OUTPUT -d $n -j DROP; done; adb shell ip6tables -w -D OUTPUT -j DROP
+  adb shell input tap $LOGO; sleep 4
+  ok "no Tor is left behind" '[ -z "$(adb shell pidof libtor.so)" ] && [ -z "$(adb shell pidof libsnowflake.so)" ]'
+  go_out WARP; adb shell input tap $LOGO
+fi
 # the exit may come back in the very second of the tap: then the button is gone, and the switch is there
 wait_for ON 60; [ "$(chosen)" = CLOUDFLARE ] || go_out WARP
 ok "back to Cloudflare" 'wait_for ON 60 && [ "$(chosen)" = CLOUDFLARE ]'; sleep 2
@@ -422,6 +447,7 @@ PY
   adb logcat -d > "$OUT/logcat2.txt"
   ok "no crash in the update" '! grep -A15 "FATAL EXCEPTION" "$OUT/logcat2.txt" | grep "$P"'
 fi
+echo "----- what Android did to WM"; adb logcat -b all -d | grep -E "am_kill|am_proc_died|am_crash|am_anr|ActivityManager: (Killing|Process|Force)|FATAL EXCEPTION|libc *: Fatal|lowmemorykiller" | grep -E "$P|FATAL" | tail -20 | cut -c1-250
 echo "----- WM log"; cat "$OUT/log2.txt"
 # small copies in the job log
 if python3 -c 'import PIL' 2>/dev/null || pip install -q --break-system-packages pillow; then python3 - "$OUT" <<'PY'

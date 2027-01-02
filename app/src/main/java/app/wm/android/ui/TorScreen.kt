@@ -24,7 +24,7 @@ fun TorScreen(back: () -> Unit, start: () -> Unit) {
     val s by TorCheckService.state.collectAsState()
     val all = Mode.entries
     val running = s.now != null
-    val net = stringResource(if (s.network.startsWith("MOBILE")) R.string.psi_mobile else R.string.psi_wifi)
+    val net = stringResource(if (s.network.startsWith("cell")) R.string.psi_mobile else R.string.psi_wifi)
     Page(stringResource(R.string.tor_check), back, {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (running) BigButton(stringResource(R.string.scanner_stop), outlined = true) { TorCheckService.stop(c) }

@@ -37,7 +37,7 @@ data class UiState(
     val known: Boolean = false,
     /** TRY, AGAIN: on mobile data that way is silent; the others are being tried. */
     val stuck: Boolean = false,
-    /** TRY, FAIL, AGAIN: without WARP, through Opera or Psiphon. */
+    /** TRY, FAIL, AGAIN: without WARP, through Tor or Psiphon. */
     val spare: Exit? = null,
     /** The link was there and is gone: the apps wait (paused) or go around the tunnel (direct). */
     val paused: Boolean = false,
@@ -50,7 +50,10 @@ data class UiState(
     val country: String? = null,
     /** OFF: another VPN app took over. */
     val revoked: Boolean = false
-)
+) {
+    /** Neither WARP nor WARP² got through in a whole round: Tor is worth a try. */
+    val offerTor get() = spare == null && (stage == Stage.FAIL || stage == Stage.AGAIN && hint)
+}
 
 /** The state and the log shared by the service and the screens. */
 object Wm {

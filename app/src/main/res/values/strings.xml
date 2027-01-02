@@ -254,17 +254,16 @@
     <string name="psi_check">Check of Psiphon</string>
     <string name="psi_check_note">Which wrappings get through on this network</string>
     <string name="psi_last">The last time through Psiphon: %1$s</string>
-    <string name="exit_tor_note">Tor over Snowflake. Slow, some sites ask for a captcha</string>
     <string name="set_tor">Tor mode</string>
     <string name="set_tor_note">A last resort over a Snowflake bridge. Very slow, no calls; some sites ask for a captcha or turn Tor away</string>
     <string name="tor_check">Check of Tor</string>
     <string name="tor_check_note">Whether Snowflake finds a bridge on this network</string>
     <string name="tor_last">The last check of Tor: %1$s</string>
     <string name="tor_running">%1$s: building a Tor circuit, %2$s…</string>
-    <string name="tor_intro">It tries to reach Tor through a Snowflake bridge. This is slow — up to a couple of minutes each.</string>
+    <string name="tor_intro">It tries to reach Tor through a Snowflake bridge. This is slow – up to a couple of minutes each.</string>
     <string name="tor_done">%1$d of %2$d reached Tor, %3$s</string>
     <string name="tor_none_short">did not connect</string>
-    <string name="try_tor">Building a Tor circuit over Snowflake. This is slow — up to a minute</string>
+    <string name="try_tor">Building a Tor circuit over Snowflake. This is slow – the first time up to several minutes</string>
     <string name="fail_tor">Tor did not connect on this network</string>
     <string name="fail_tor_hint">I keep trying. You can also go back to WARP.</string>
     <string name="exit_psiphon_note">A spare way, slow to connect</string>
@@ -295,4 +294,17 @@
     <string name="warp2_slow">Slower</string>
     <string name="fail_psiphon_hint">I keep trying. You can also go back to WARP.</string>
     <string name="warp2_spoken">Exit country</string>
+    <string name="help">Help</string>
+    <string name="help_title">Which connection to choose</string>
+    <string name="help_warp">Start with this one: it is the quickest. Sites see an address of your country, so what opens only from abroad may stay closed.</string>
+    <string name="help_warp2">For sites that turn your country away. They see another one, and you can choose it under the switch. A little slower than WARP.</string>
+    <string name="help_tor">For when WARP does not connect at all. It is slow, and the first connection may take several minutes. Calls and games do not work, and some sites ask you to prove you are not a robot. The Tor button appears once you turn on Tor mode in Settings.</string>
+    <string name="help_fail">It does not connect?</string>
+    <string name="help_fail_text">On mobile data, turn mobile data off and on again, or try Wi-Fi. If that does not help, WM will offer Tor itself.</string>
+    <string name="tor_offer">WARP does not get through here. You can connect through Tor: it is slow but gets through more often.</string>
+    <string name="tor_offer_do">Try Tor</string>
+    <string name="tor_offer_note">WARP does not get through here. Open WM to try Tor.</string>
+    <string name="tor_title">Exit country for Tor</string>
+    <string name="tor_sub">If there is no relay in that country, WM takes any other</string>
+    <string name="tor_auto_note">Any country, which is quicker</string>
 </resources>

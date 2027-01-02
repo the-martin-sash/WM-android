@@ -18,6 +18,11 @@ git -c advice.detachedHead=false checkout -q FETCH_HEAD
 GOTOOLCHAIN="$(sed -n 's/^toolchain //p' go.mod)"
 [ -n "$GOTOOLCHAIN" ] && export GOTOOLCHAIN
 
+# the bridges it comes with, to compare with those in wmtor
+grep -h "^Bridge" client/torrc* || true
+HOST="$ROOT/tools/tor/host"; mkdir -p "$HOST"
+cp LICENSE "$HOST/snowflake-LICENSE.txt"
+
 build() { # abi goarch clang [goarm]
   mkdir -p "$JNI/$1"
   CGO_ENABLED=1 GOOS=android GOARCH="$2" GOARM="${4:-}" CC="$CC_DIR/$3-clang" \
@@ -29,3 +34,5 @@ build() { # abi goarch clang [goarm]
 build arm64-v8a   arm64 aarch64-linux-android24
 build armeabi-v7a arm   armv7a-linux-androideabi24 7
 build x86_64      amd64 x86_64-linux-android24
+# the same for the live test on the build machine
+CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -buildid= -checklinkname=0" -o "$HOST/libsnowflake.so" ./client

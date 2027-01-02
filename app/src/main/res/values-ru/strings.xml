@@ -253,17 +253,16 @@
     <string name="psi_check">Проверка Psiphon</string>
     <string name="psi_check_note">Какие обёртки проходят в этой сети</string>
     <string name="psi_last">Последний раз через Psiphon: %1$s</string>
-    <string name="exit_tor_note">Tor через Snowflake. Медленно, часть сайтов просит капчу</string>
     <string name="set_tor">Режим Tor</string>
     <string name="set_tor_note">Аварийный выход через мост Snowflake. Очень медленно, без звонков; часть сайтов просит капчу или не пускает узлы Tor</string>
     <string name="tor_check">Проверка Tor</string>
     <string name="tor_check_note">Находит ли Snowflake мост в этой сети</string>
     <string name="tor_last">Последняя проверка Tor: %1$s</string>
     <string name="tor_running">%1$s: строю цепочку Tor, %2$s…</string>
-    <string name="tor_intro">Пробует дойти до Tor через мост Snowflake. Это медленно — до пары минут на каждую.</string>
+    <string name="tor_intro">Пробует дойти до Tor через мост Snowflake. Это медленно – до пары минут на каждую.</string>
     <string name="tor_done">%1$d из %2$d дошли до Tor, %3$s</string>
     <string name="tor_none_short">не подключилось</string>
-    <string name="try_tor">Строю цепочку Tor через Snowflake. Это медленно — до минуты</string>
+    <string name="try_tor">Строю цепочку Tor через Snowflake. Это медленно – первый раз до нескольких минут</string>
     <string name="fail_tor">Tor не подключился в этой сети</string>
     <string name="fail_tor_hint">Я продолжаю пробовать. Ещё можно вернуться на WARP.</string>
     <string name="exit_psiphon_note">Запасной путь, подключается долго</string>
@@ -294,4 +293,17 @@
     <string name="warp2_slow">Медленнее</string>
     <string name="fail_psiphon_hint">Я продолжаю пробовать. Ещё можно вернуться на WARP.</string>
     <string name="warp2_spoken">Страна выхода</string>
+    <string name="help">Справка</string>
+    <string name="help_title">Какое подключение выбрать</string>
+    <string name="help_warp">Начните с него: это самый быстрый способ. Сайты видят адрес вашей страны, поэтому то, что открывается только из-за границы, может не открыться.</string>
+    <string name="help_warp2">Для сайтов, которые не пускают из вашей страны. Они увидят другую страну, её можно выбрать под переключателем. Чуть медленнее, чем WARP.</string>
+    <string name="help_tor">На случай, когда WARP не подключается совсем. Работает медленно, а первое подключение может занять несколько минут. Звонки и игры не работают, некоторые сайты просят подтвердить, что вы не робот. Кнопка Tor появляется после включения в «Настройках»: «Режим Tor».</string>
+    <string name="help_fail">Не подключается?</string>
+    <string name="help_fail_text">На мобильной сети выключите и снова включите мобильные данные или попробуйте Wi-Fi. Если не поможет, WM сам предложит подключиться через Tor.</string>
+    <string name="tor_offer">WARP здесь не проходит. Можно подключиться через Tor: это медленно, зато проходит чаще.</string>
+    <string name="tor_offer_do">Попробовать через Tor</string>
+    <string name="tor_offer_note">WARP здесь не проходит. Откройте WM, чтобы попробовать через Tor.</string>
+    <string name="tor_title">Страна выхода Tor</string>
+    <string name="tor_sub">Если в этой стране не найдётся узла, WM возьмёт любую</string>
+    <string name="tor_auto_note">Любая страна, так быстрее</string>
 </resources>

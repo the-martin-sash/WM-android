@@ -6,45 +6,45 @@
 // It is Tor's last-resort exit: slow, TCP and names only (no UDP), meant for
 // when neither WARP nor WARP² get through. Two rendezvous ways with the broker
 // are built in, matching what a phone in Russia could reach: the domain-fronted
-// one over Fastly ("fronted") and the AMP-cache one over Google ("amp").
+// one over a CDN ("fronted") and the AMP-cache one over Google ("amp").
 
 use std::env;
 use std::net::SocketAddr;
 
 use anyhow::{anyhow, Context, Result};
 use std::io::Write as _;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use arti_client::config::{BridgeConfigBuilder, CfgPath, TorClientConfigBuilder};
-use arti_client::{TorClient, TorClientConfig};
+use arti_client::{StreamPrefs, TorClient, TorClientConfig};
 use futures::StreamExt;
+use tor_error::ErrorReport as _;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tor_geoip::{CountryCode, GeoipDb};
+use tor_linkspec::HasAddrs;
+use tor_proto::client::stream::ClientStreamCtrl;
 
-// The STUN servers Snowflake uses to find a path to a volunteer proxy. One list
-// for both rendezvous ways; it carries no spaces, so it stays a single token.
-const ICE: &str = "ice=stun:stun.l.google.com:19302,stun:stun.antisip.com:3478,stun:stun.bluesip.net:3478,stun:stun.dus.net:3478,stun:stun.epygi.com:3478,stun:stun.sonetel.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.voys.nl:3478";
+// The bridges as Tor Browser has them, by way of CluvexStudio/Aether (December
+// 2026). The older front over Fastly is gone, and so are some STUN servers.
+const ICE: &str = "ice=stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478,stun:stun.telnyx.com:3478,stun:stun.hot-chilli.net:3478,stun:stun.fitauto.ru:3478,stun:stun.m-online.net:3478";
 
-// snowflake-01 and snowflake-02, the two public Snowflake bridges.
-const FP1: &str = "2B280B23E1107BB62ABFC40DDCC8824814F80A72";
-const FP2: &str = "8838024498816A039FCBBAB14E6F40A0843051FA";
+// snowflake-01 and snowflake-02; the addresses are placeholders (TEST-NET-1),
+// a volunteer's proxy passes the traffic on to the bridge.
+const BRIDGES: [(&str, &str); 2] = [
+    ("192.0.2.3:80", "2B280B23E1107BB62ABFC40DDCC8824814F80A72"),
+    ("192.0.2.4:80", "8838024498816A039FCBBAB14E6F40A0843051FA"),
+];
 
 fn bridge_lines(mode: &str) -> Result<Vec<String>> {
-    // How the client reaches the Snowflake broker to get matched with a proxy.
+    // how the broker is asked for a proxy
     let rendezvous = match mode {
-        // Domain fronting over Fastly, hidden behind cdn.sstatic.net.
-        "fronted" => "url=https://snowflake-broker.torproject.net.global.prod.fastly.net/ front=cdn.sstatic.net",
-        // AMP-cache rendezvous over Google's cdn.ampproject.org.
+        "fronted" => "url=https://1098762253.rsc.cdn77.org/ fronts=app.datapacket.com,www.datapacket.com",
         "amp" => "url=https://snowflake-broker.torproject.net/ ampcache=https://cdn.ampproject.org/ front=www.google.com",
         other => return Err(anyhow!("unknown rendezvous mode {other}")),
     };
-    Ok(vec![FP1, FP2]
-        .into_iter()
-        .map(|fp| {
-            // 192.0.2.0/24 is TEST-NET-1: a placeholder address, since Snowflake
-            // does not connect to the bridge directly — the proxy relays to it.
-            let addr = if fp == FP1 { "192.0.2.3:80" } else { "192.0.2.4:80" };
-            format!("snowflake {addr} {fp} fingerprint={fp} {rendezvous} {ICE} utls-imitate=hellorandomizedalpn")
-        })
+    Ok(BRIDGES
+        .iter()
+        .map(|(addr, fp)| format!("snowflake {addr} {fp} fingerprint={fp} {rendezvous} {ICE} utls-imitate=hellorandomizedalpn"))
         .collect())
 }
 
@@ -77,6 +77,11 @@ fn build(cache: &str, state: &str, pt: &str, lines: &[String]) -> Result<TorClie
 
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> Result<()> {
+    // two of them are linked in, and rustls wants to be told which to take
+    #[allow(deprecated)]
+    rustls::crypto::ring::default_provider().install_default().ok();
+    // Arti hides addresses in its log itself
+    tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_ansi(false).without_time().with_writer(std::io::stdout).init();
     let a: Vec<String> = env::args().collect();
     if a.len() < 6 {
         return Err(anyhow!("usage: wmtor <host:port> <fronted|amp> <cache dir> <state dir> <snowflake path>"));
@@ -86,6 +91,12 @@ async fn main() -> Result<()> {
     let (cache, state, pt) = (a[3].clone(), a[4].clone(), a[5].clone());
     std::fs::create_dir_all(&cache).ok();
     std::fs::create_dir_all(&state).ok();
+
+    // WM_COUNTRY: two letters, the sites are to see an address from there
+    let mut prefs = StreamPrefs::new();
+    if let Some(cc) = env::var("WM_COUNTRY").ok().filter(|s| !s.is_empty()) {
+        prefs.exit_country(cc.parse::<CountryCode>().map_err(|e| anyhow!("country: {e}"))?);
+    }
 
     let (user, pass) = env::var("WM_PROXY_AUTH")
         .ok()
@@ -98,37 +109,42 @@ async fn main() -> Result<()> {
         .create_unbootstrapped()
         .map_err(|e| anyhow!("tor client: {e}"))?;
 
-    // Progress, so WM can show it and see the core is alive.
+    // Progress with Arti's own words, also about what blocks it
     {
         let c = client.clone();
         tokio::spawn(async move {
             let mut events = c.bootstrap_events();
-            let mut best = 0u64;
+            let mut shown = String::new();
             while let Some(status) = events.next().await {
-                let pct = (status.as_frac().max(0.0) * 100.0).round() as u64;
-                if pct != best {
-                    best = pct;
-                    println!("WMTOR PROGRESS {pct}");
+                let line = format!("WMTOR PROGRESS {:.0} {status}", status.as_frac().max(0.0) * 100.0);
+                if line != shown {
+                    println!("{line}");
                     flush();
+                    shown = line;
                 }
             }
         });
     }
 
-    client.bootstrap().await.map_err(|e| anyhow!("bootstrap: {e}"))?;
+    // A proxy may vanish in the middle: what has been loaded is kept, WM decides when it is enough
+    while let Err(e) = client.bootstrap().await {
+        println!("WMTOR bootstrap failed, again: {}", e.report());
+        flush();
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    }
+    let listener = TcpListener::bind(bind).await.context("bind socks")?;
     println!("WMTOR READY");
     flush();
-
-    let listener = TcpListener::bind(bind).await.context("bind socks")?;
+    let exits = Arc::new(Exits { db: GeoipDb::new_embedded(), last: Mutex::new(String::new()) });
     loop {
         let (sock, _) = match listener.accept().await {
             Ok(s) => s,
             Err(_) => continue,
         };
         let c = client.clone();
-        let (u, p) = (user.clone(), pass.clone());
+        let (u, p, f, x) = (user.clone(), pass.clone(), prefs.clone(), exits.clone());
         tokio::spawn(async move {
-            let _ = serve(sock, c, u, p).await;
+            let _ = serve(sock, c, u, p, f, x).await;
         });
     }
 }
@@ -137,9 +153,29 @@ fn flush() {
     let _ = std::io::stdout().flush();
 }
 
+/// Tells WM the country of the relay the traffic leaves from, whenever it changes.
+struct Exits {
+    db: Arc<GeoipDb>,
+    last: Mutex<String>,
+}
+
+impl Exits {
+    fn tell(&self, stream: &arti_client::DataStream) {
+        let relay = stream.client_stream_ctrl().and_then(|c| c.tunnel()).and_then(|t| t.last_hop_info().ok().flatten());
+        let country = relay.and_then(|r| r.addrs().find_map(|a| self.db.lookup_country_code(a.ip()).map(|c| c.to_string())));
+        if let (Some(c), Ok(mut last)) = (country, self.last.lock()) {
+            if *last != c {
+                println!("WMTOR EXIT {c}");
+                flush();
+                *last = c;
+            }
+        }
+    }
+}
+
 const VER: u8 = 0x05;
 
-async fn serve(mut sock: TcpStream, client: Arc<TorClient<tor_rtcompat::PreferredRuntime>>, user: String, pass: String) -> Result<()> {
+async fn serve(mut sock: TcpStream, client: Arc<TorClient<tor_rtcompat::PreferredRuntime>>, user: String, pass: String, prefs: StreamPrefs, exits: Arc<Exits>) -> Result<()> {
     sock.set_nodelay(true).ok();
     // Greeting: version, number of methods, the methods.
     let mut head = [0u8; 2];
@@ -215,13 +251,16 @@ async fn serve(mut sock: TcpStream, client: Arc<TorClient<tor_rtcompat::Preferre
     }
 
     // Names are resolved by the exit, never on this device.
-    let mut stream = match client.connect((host.as_str(), port)).await {
+    let mut stream = match client.connect_with_prefs((host.as_str(), port), &prefs).await {
         Ok(s) => s,
-        Err(_) => {
+        Err(e) => {
+            println!("WMTOR no stream: {}", e.report()); // without the site's name
+            flush();
             reply(&mut sock, 0x05).await?;
-            return Err(anyhow!("tor could not reach {host}:{port}"));
+            return Ok(());
         }
     };
+    exits.tell(&stream);
     reply(&mut sock, 0x00).await?;
 
     tokio::io::copy_bidirectional(&mut sock, &mut stream).await.ok();

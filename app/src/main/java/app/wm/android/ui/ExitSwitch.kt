@@ -7,9 +7,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
@@ -38,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import app.wm.android.R
 import app.wm.core.Exit
 import app.wm.core.Nat64
+import app.wm.core.Tor
 
 private const val DONATE = "https://pay.cloudtips.ru/p/0088c427"
 
@@ -50,13 +53,13 @@ fun donate(c: Context) {
 private fun land(cc: String) = java.util.Locale("", cc).displayCountry.ifEmpty { cc }
 
 /**
- * WARP, WARP² and the spare ways the user has turned on (Psiphon); under it
- * what the sites see. For WARP² the line is tappable and opens a choice of the
- * exit country. [country]: two letters, known a moment after the connection.
+ * WARP, WARP² and the spare ways the user has turned on; under it what the
+ * sites see. For WARP² and Tor the line opens a choice of the exit country.
+ * [country]: two letters, known a moment after the connection; [want]: the chosen one.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExitSwitch(exit: Exit, spare: List<Exit>, country: String?, warpCountry: String?, onWarpCountry: (String?) -> Unit, ink: Color, back: Color, pick: (Exit) -> Unit) {
+fun ExitSwitch(exit: Exit, spare: List<Exit>, country: String?, want: String?, onCountry: (String?) -> Unit, ink: Color, back: Color, pick: (Exit) -> Unit) {
     var sheet by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth().border(2.dp, ink, RoundedCornerShape(28.dp)).padding(4.dp).selectableGroup()) {
@@ -73,8 +76,8 @@ fun ExitSwitch(exit: Exit, spare: List<Exit>, country: String?, warpCountry: Str
             for (e in spare) part(AnnotatedString(if (e == Exit.TOR) "Tor" else "Psiphon"), exit == e) { pick(e) }
         }
         val seen = country?.let { stringResource(R.string.exit_seen, land(it)) }
-        if (exit == Exit.WARP) {
-            val chosen = warpCountry?.let { land(it) } ?: stringResource(R.string.warp2_auto_word)
+        if (exit == Exit.WARP || exit == Exit.TOR) {
+            val chosen = want?.let { land(it) } ?: stringResource(R.string.warp2_auto_word)
             val spoken = stringResource(R.string.warp2_spoken)
             Column(
                 Modifier.clickable(role = Role.Button) { sheet = true }.semantics { contentDescription = spoken }
@@ -90,13 +93,12 @@ fun ExitSwitch(exit: Exit, spare: List<Exit>, country: String?, warpCountry: Str
         } else {
             val note = when (exit) {
                 Exit.PSIPHON -> seen ?: stringResource(R.string.exit_psiphon_note)
-                Exit.TOR -> seen ?: stringResource(R.string.exit_tor_note)
                 else -> seen ?: stringResource(R.string.exit_cf_note)
             }
             Text(note, Modifier.heightIn(min = 40.dp).wrapContentHeight().padding(horizontal = 8.dp), ink, style = Small, textAlign = TextAlign.Center)
         }
     }
-    if (sheet) CountrySheet(warpCountry, { sheet = false }) { sheet = false; if (it != warpCountry) onWarpCountry(it) }
+    if (sheet) CountrySheet(exit == Exit.TOR, want, { sheet = false }) { sheet = false; if (it != want) onCountry(it) }
 }
 
 /** Finland and Britain carried most in the tests, the Netherlands and the USA least. */
@@ -108,10 +110,10 @@ private fun speed(cc: String): Int? = when (cc) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CountrySheet(now: String?, close: () -> Unit, pick: (String?) -> Unit) = ModalBottomSheet(close, containerColor = Paper, contentColor = Ink, dragHandle = null) {
-    Column(Modifier.padding(horizontal = 28.dp).padding(bottom = 28.dp)) {
-        Text(stringResource(R.string.warp2_title), Modifier.semantics { heading() }, Ink, style = Section.copy(fontSize = 24.sp, lineHeight = 29.sp))
-        Text(stringResource(R.string.warp2_sub), Modifier.padding(top = 6.dp, bottom = 8.dp), Quiet, style = Body.copy(fontSize = 15.sp))
+private fun CountrySheet(tor: Boolean, now: String?, close: () -> Unit, pick: (String?) -> Unit) = ModalBottomSheet(close, containerColor = Paper, contentColor = Ink, dragHandle = null) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 28.dp).padding(top = 20.dp, bottom = 28.dp)) {
+        Text(stringResource(if (tor) R.string.tor_title else R.string.warp2_title), Modifier.semantics { heading() }, Ink, style = Section.copy(fontSize = 24.sp, lineHeight = 29.sp))
+        Text(stringResource(if (tor) R.string.tor_sub else R.string.warp2_sub), Modifier.padding(top = 6.dp, bottom = 8.dp), Quiet, style = Body.copy(fontSize = 15.sp))
         Column(Modifier.selectableGroup()) {
             @Composable fun row(title: String, note: String?, on: Boolean, choose: () -> Unit) {
                 Row(
@@ -126,8 +128,8 @@ private fun CountrySheet(now: String?, close: () -> Unit, pick: (String?) -> Uni
                 }
                 HorizontalDivider(color = Hairline)
             }
-            row(stringResource(R.string.warp2_auto), stringResource(R.string.warp2_auto_note), now == null) { pick(null) }
-            for (cc in Nat64.countries) row(land(cc), speed(cc)?.let { stringResource(it) }, now == cc) { pick(cc) }
+            row(stringResource(R.string.warp2_auto), stringResource(if (tor) R.string.tor_auto_note else R.string.warp2_auto_note), now == null) { pick(null) }
+            for (cc in if (tor) Tor.COUNTRIES else Nat64.countries) row(land(cc), (if (tor) null else speed(cc))?.let { stringResource(it) }, now == cc) { pick(cc) }
         }
         Box(Modifier.padding(top = 20.dp)) { BigButton(stringResource(R.string.done)) { close() } }
     }

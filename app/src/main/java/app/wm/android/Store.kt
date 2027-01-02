@@ -69,7 +69,15 @@ class Store(context: Context) {
     var tor: Boolean
         get() = p.getBoolean("tor", false)
         set(v) = p.edit { putBoolean("tor", v) }
-    /** What the last check of Tor found, for the settings. */
+    /** The country Tor's traffic should leave from; null = any, which is quicker. */
+    var torCountry: String?
+        get() = p.getString("tor_country", null)
+        set(v) = p.edit { if (v == null) remove("tor_country") else putString("tor_country", v) }
+    /** The way to Tor that worked last, by its name in Mode. */
+    var torMode: String?
+        get() = p.getString("tor_mode", null)
+        set(v) = p.edit { putString("tor_mode", v) }
+    /** What the last connection or check of Tor found, for the settings. */
     var torLast: String?
         get() = p.getString("tor_last", null)
         set(v) = p.edit { putString("tor_last", v) }

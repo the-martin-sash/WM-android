@@ -50,7 +50,7 @@ private const val TERMS = "https://www.cloudflare.com/application/terms/"
 fun MainScreen(
     s: UiState, firstRun: Boolean, apps: String, pause: Boolean, update: String?, onUpdate: () -> Unit,
     onPress: () -> Unit, onSettings: () -> Unit, onImport: () -> Unit, onApps: () -> Unit, onPause: (Boolean) -> Unit, onAuto: () -> Unit,
-    exit: Exit, spare: List<Exit>, warpCountry: String?, onWarpCountry: (String?) -> Unit, onExit: (Exit) -> Unit, onDonate: () -> Unit
+    exit: Exit, spare: List<Exit>, countryOf: (Exit) -> String?, onCountry: (Exit, String?) -> Unit, onHelp: () -> Unit, onTor: () -> Unit, onExit: (Exit) -> Unit, onDonate: () -> Unit
 ) {
     val on = s.stage == Stage.ON
     val back by animateColorAsState(
@@ -80,6 +80,9 @@ fun MainScreen(
                         ink, style = Strong.copy(fontSize = 16.sp)
                     )
                 }
+                IconButton(onHelp, Modifier.size(48.dp)) {
+                    Icon(painterResource(R.drawable.ic_help), stringResource(R.string.help), Modifier.size(26.dp), ink)
+                }
                 IconButton(onSettings, Modifier.size(48.dp)) {
                     Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings), Modifier.size(26.dp), ink)
                 }
@@ -97,9 +100,9 @@ fun MainScreen(
                 Modifier.padding(horizontal = 28.dp).fillMaxWidth().heightIn(min = 214.dp),
                 Arrangement.spacedBy(14.dp, Alignment.Bottom), Alignment.CenterHorizontally
             ) {
-                Below(s, ink, firstRun, onImport, onAuto) { onExit(Exit.CLOUDFLARE) }
+                Below(s, ink, firstRun, onImport, onAuto, onTor) { onExit(Exit.CLOUDFLARE) }
                 // not before the first connection: that one needs no choice
-                if (s.stage == Stage.ON || s.stage == Stage.OFF && (!firstRun || spare.isNotEmpty())) ExitSwitch(exit, spare, s.country, warpCountry, onWarpCountry, ink, back, onExit)
+                if (s.stage == Stage.ON || s.stage == Stage.OFF && (!firstRun || spare.isNotEmpty())) ExitSwitch(exit, spare, s.country, countryOf(exit), { onCountry(exit, it) }, ink, back, onExit)
             }
             Column(Modifier.padding(horizontal = 28.dp).padding(top = 8.dp, bottom = 12.dp)) {
                 Link(stringResource(R.string.apps), apps, ink, onApps)
@@ -194,7 +197,7 @@ private fun LogoButton(stage: Stage, disc: Color, mark: Color, side: androidx.co
 }
 
 @Composable
-private fun ColumnScope.Below(s: UiState, ink: Color, firstRun: Boolean, onImport: () -> Unit, onAuto: () -> Unit, onCloudflare: () -> Unit) {
+private fun ColumnScope.Below(s: UiState, ink: Color, firstRun: Boolean, onImport: () -> Unit, onAuto: () -> Unit, onTor: () -> Unit, onCloudflare: () -> Unit) {
     val c = LocalContext.current
     @Composable fun line(id: Int) = Text(stringResource(id), color = ink, style = Body.copy(fontSize = 16.sp), textAlign = TextAlign.Center)
     fun open(i: Intent) = try { c.startActivity(i) } catch (_: Exception) {
@@ -257,6 +260,10 @@ private fun ColumnScope.Below(s: UiState, ink: Color, firstRun: Boolean, onImpor
             s.cellular -> mobileHint(R.string.fail_mobile_hint)
             else -> line(R.string.fail_other_hint)
         }
+    }
+    if (s.offerTor) {
+        line(R.string.tor_offer)
+        BigButton(stringResource(R.string.tor_offer_do), outlined = true, onClick = onTor)
     }
 }
 

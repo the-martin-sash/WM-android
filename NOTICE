@@ -15,7 +15,7 @@ Programs and libraries inside the APK:
       commit a5cbe68 with tools/opera/trames.patch; used only to register a WARP account
   psiphon-tunnel-core (github.com/Psiphon-Labs/psiphon-tunnel-core), GPL-3.0,
       commit 515c936 with tools/psiphon/wm.patch; it runs as a program of its own
-  Arti (gitlab.torproject.org/tpo/core/arti), Tor in Rust, MIT or Apache-2.0;
+  Arti (gitlab.torproject.org/tpo/core/arti), Tor in Rust, MIT OR Apache-2.0, here Apache-2.0;
       tools/tor/wmtor (libtor.so) is a small SOCKS5 front built on arti-client, the
       last-resort Tor exit; it runs as a program of its own
   Snowflake client (gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/snowflake),

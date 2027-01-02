@@ -9,11 +9,18 @@ name = "wmtor"
 path = "src/main.rs"
 
 [dependencies]
-arti-client = { version = "0.46", default-features = false, features = ["tokio", "rustls", "compression", "static-sqlite", "bridge-client", "pt-client"] }
+arti-client = { version = "0.46", default-features = false, features = ["tokio", "rustls", "compression", "static-sqlite", "bridge-client", "pt-client", "geoip"] }
+tor-geoip = { version = "0.46", features = ["embedded-db"] }
+tor-error = "0.46"
+tor-linkspec = "0.46"
+tor-proto = { version = "0.46", default-features = false, features = ["stream-ctrl"] }
 tor-rtcompat = { version = "0.46", default-features = false, features = ["tokio", "rustls"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }
 futures = "0.3"
 anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 
 [profile.release]
 opt-level = "z"

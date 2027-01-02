@@ -98,6 +98,7 @@ class WmService : VpnService() {
             else -> R.string.trying
         }
         val text = when {
+            s.offerTor -> R.string.tor_offer_note
             s.direct -> R.string.again_direct
             s.paused -> R.string.again_paused
             else -> null
@@ -215,7 +216,7 @@ class WmService : VpnService() {
             val lost = everOn && s.stage != Stage.ON
             val now = s.copy(paused = lost && tun != null, direct = lost && tun == null)
             Wm.set(now)
-            if (old.stage != now.stage || old.direct != now.direct || old.paused != now.paused) {
+            if (old.stage != now.stage || old.direct != now.direct || old.paused != now.paused || old.offerTor != now.offerTor) {
                 getSystemService(NotificationManager::class.java).notify(NOTE_ID, notification(now))
                 WmTile.refresh(this@WmService)
             }
@@ -396,10 +397,13 @@ class WmService : VpnService() {
         /** The same through Tor over Snowflake: the last resort, slow, no UDP. */
         private fun tor(net: NetInfo): Tunnel? {
             synchronized(this) { scanAsked = false }
+            TorCheckService.stop(this@WmService)
             showBusy(UiState(Stage.TRY, spare = Exit.TOR, since = SystemClock.elapsedRealtime()))
             return try {
+                while (TorCheckService.state.value.now != null) round.sleep(200) // its core has the files
                 if (!free(socks)) newSocks()
-                val l = CheckService.tor(this@WmService).open(Mode.entries.toList(), 3 * 60_000, round, socks)
+                val l = CheckService.tor(this@WmService).open(Tor.order(store.torMode), store.torCountry, round, socks)
+                store.torMode = l.mode.name
                 store.torLast = "${l.mode.title}, ${l.ms / 1000} s"
                 Wm.note("Tor: connected, ${l.mode.title}, ${l.ms / 1000} s")
                 l.tunnel
@@ -615,7 +619,7 @@ class WmService : VpnService() {
                 var shown: String? = null
                 var tries = 0
                 while (!cancel.cancelled && x.core.alive) {
-                    val c = x.place()?.country
+                    val c = if (kind == Exit.TOR) Tor.country(x) else x.place()?.country
                     if (c != null && c != shown) {
                         Wm.note("Country of the exit: $c")
                         shown = c
@@ -623,7 +627,8 @@ class WmService : VpnService() {
                     }
                     if (c == null) tries++
                     if (exit && watch.turned(c)) { turned = x; return@Thread }
-                    if (!exit && (c != null || tries >= 3)) return@Thread
+                    // Tor changes its exit every now and then
+                    if (!exit && kind != Exit.TOR && (c != null || tries >= 3)) return@Thread
                     try {
                         Thread.sleep(if (c == null && tries < 3) 3_000 else if (power.isInteractive) 60_000 else 5 * 60_000)
                     } catch (_: InterruptedException) { return@Thread }
@@ -644,6 +649,7 @@ class WmService : VpnService() {
             nextLook = SystemClock.elapsedRealtime() + LOOK_MS
             var looking: Thread? = null
             var calm = 0
+            val wait = if (kind == Exit.TOR) Tor.WAIT_MS else 7_000
 
             var (up, down) = Hev.traffic()
             var silentSince = 0L
@@ -689,9 +695,9 @@ class WmService : VpnService() {
                     Thread({ lookForUpdate(t) }, "wm-update-look").apply { isDaemon = true }.start()
                 }
                 if (need && lost == 0L) {
-                    if (x.check(7_000) == null) {
+                    if (x.check(wait) == null) {
                         round.sleep(2_000)
-                        if (x.check(7_000) == null) return "no answer (${x.lastError})"
+                        if (x.check(wait) == null) return "no answer (${x.lastError})"
                     }
                     lastCheck = SystemClock.elapsedRealtime()
                     lastTick = lastCheck
