@@ -223,9 +223,9 @@ class WmService : VpnService() {
 
         private fun showBusy(first: UiState) = show(
             when {
-                everOn -> UiState(Stage.AGAIN, cellular = base?.cellular == true, hint = failed, stuck = stuckOn != null, opera = kind == Exit.OPERA)
+                everOn -> UiState(Stage.AGAIN, cellular = base?.cellular == true, hint = failed, stuck = stuckOn != null, spare = kind.takeIf { it.direct })
                 // a whole round has failed: go on trying without flicker
-                failed && kind == Exit.OPERA -> UiState(Stage.FAIL, opera = true)
+                failed && kind.direct -> UiState(Stage.FAIL, spare = kind)
                 failed -> UiState(Stage.FAIL, cellular = base?.cellular == true, manual = store.plan().manual,
                     noAccount = store.plan().let { if (it.masque) store.account == null && store.awg == null else store.awg == null })
                 // the advice stays while the other ways are tried
@@ -249,11 +249,11 @@ class WmService : VpnService() {
                             base = net
                             if (stuckOn != net.network) stuckOn = null
                             kind = store.exit
-                            val t = if (kind == Exit.OPERA) opera() else connect(net)
+                            val t = when (kind) { Exit.OPERA -> opera(); Exit.PSIPHON -> psiphon(net); else -> connect(net) }
                             if (t == null) {
                                 if (!failed) { failed = true; fails = 1 }
                                 // mobile data off and on is worth a try here as well
-                                if (net.cellular && kind != Exit.OPERA && store.account != null) stuckOn = net.network
+                                if (net.cellular && !kind.direct && store.account != null) stuckOn = net.network
                                 showBusy(UiState())
                                 pause(Ladder.delayMs(fails++, SystemClock.elapsedRealtime() - lostAt))
                                 continue
@@ -373,7 +373,7 @@ class WmService : VpnService() {
         /** Everything through Opera's servers, straight from the phone: for the time when WARP is blocked. */
         private fun opera(): Tunnel? {
             synchronized(this) { scanAsked = false }
-            showBusy(UiState(Stage.TRY, opera = true))
+            showBusy(UiState(Stage.TRY, spare = Exit.OPERA))
             return try {
                 if (!free(socks)) newSocks()
                 val (t, road) = Opera.open(env, store.operaRoad, round, socks)
@@ -384,6 +384,30 @@ class WmService : VpnService() {
             } catch (e: Exception) {
                 round.check()
                 Wm.note("Opera: ${e.message}")
+                null
+            }
+        }
+
+        /** The same through Psiphon. Its core tries many servers and wrappings by itself, which may take minutes. */
+        private fun psiphon(net: NetInfo): Tunnel? {
+            synchronized(this) { scanAsked = false }
+            CheckService.stop(this@WmService)
+            showBusy(UiState(Stage.TRY, spare = Exit.PSIPHON, since = SystemClock.elapsedRealtime()))
+            return try {
+                while (CheckService.state.value.now != null) round.sleep(200) // its core has the files
+                if (!free(socks)) newSocks()
+                // Conduit takes long and has no servers for a build like ours as a rule: only when the check found it working
+                val good = store.wraps(net.key)
+                val l = CheckService.psiphon(this@WmService).open(Wrap.entries.filter { it != Wrap.CONDUIT || it in good }, good, CheckService.networkId(net), 5 * 60_000, round, socks)
+                val how = Wrap.of(l.protocol)?.title ?: l.protocol
+                store.psiphonLast = listOfNotNull(how, l.region).joinToString()
+                Wm.note("Psiphon: connected, $how, server in ${l.region ?: "?"}, ${l.ms / 1000} s")
+                l.tunnel
+            } catch (e: Cancelled) {
+                throw e
+            } catch (e: Exception) {
+                round.check()
+                Wm.note("Psiphon: ${e.message}")
                 null
             }
         }
@@ -498,7 +522,7 @@ class WmService : VpnService() {
             synchronized(tunLock) { tun?.let { hev(it) } }
         }
 
-        private fun hev(tun: ParcelFileDescriptor) = Hev.start(tun, socks, MTU, names = tunKind == Exit.OPERA)
+        private fun hev(tun: ParcelFileDescriptor) = Hev.start(tun, socks, MTU, names = tunKind.direct)
 
         /** Keeps the tunnel, and the exit inside it if one is chosen; returns why the tunnel has to be renewed. */
         private fun hold(t: Tunnel): String {
@@ -799,8 +823,8 @@ class WmService : VpnService() {
             val b = Builder().setSession("WM").setMtu(MTU).setBlocking(false)
                 .addAddress(Hev.ADDRESS, 32).addRoute("0.0.0.0", 0)
             tunKind = kind
-            // names for Opera are taken down at the first address only, see Hev
-            (if (kind == Exit.OPERA) Account.DNS.take(1) else Account.DNS).forEach { b.addDnsServer(it) }
+            // names for Opera and Psiphon are taken down at the first address only, see Hev
+            (if (kind.direct) Account.DNS.take(1) else Account.DNS).forEach { b.addDnsServer(it) }
             ipv6Applied = store.ipv6
             // The public address of our WARP device: with a private one (fd00::) the
             // apps would take IPv4 wherever there is a choice. Without any address

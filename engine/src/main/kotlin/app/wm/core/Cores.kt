@@ -18,8 +18,8 @@ class Env(val binDir: File, val workDir: File, val log: (String) -> Unit = {}) {
     }
 }
 
-/** One external program (usque or opera-proxy) and its output. */
-class Core private constructor(private val name: String, private val process: Process, private val readyMarker: String) {
+/** One external program (usque, opera-proxy, ...) and its output. */
+class Core private constructor(private val name: String, private val process: Process, private val readyMarker: String, private val lostMarker: String?, private val listen: (String) -> Unit) {
     @Volatile var ready = false
         private set
     /** Time (System.nanoTime) since when the program says the link is gone; 0 = it is up. */
@@ -31,13 +31,14 @@ class Core private constructor(private val name: String, private val process: Pr
     private val lines = ArrayDeque<String>()
 
     private fun onLine(line: String) {
+        listen(line)
         synchronized(lines) {
             lines.addLast(line.take(300))
             while (lines.size > 40) lines.removeFirst()
         }
         when {
             line.contains(readyMarker) -> { ready = true; lostSince = 0 }
-            line.contains("Tunnel connection lost") || line.contains("Failed to connect tunnel") ->
+            lostMarker != null && line.contains(lostMarker) || line.contains("Tunnel connection lost") || line.contains("Failed to connect tunnel") ->
                 if (ready && lostSince == 0L) lostSince = System.nanoTime()
         }
         if (line.contains("access denied") || Regex("Tunnel connection failed: 40[13]").containsMatchIn(line)) rejected = true
@@ -78,12 +79,13 @@ class Core private constructor(private val name: String, private val process: Pr
         const val USQUE = "libusque.so"
         const val OPERA = "libopera.so"
         const val AWG = "libawg.so"
+        const val PSIPHON = "libpsiphon.so"
         private val ANSI = Regex("\u001B\\[[0-9;]*m")
 
         /** Starts [binary]; returns it once it is ready. Throws with its last message otherwise. */
         fun start(
             env: Env, binary: String, args: List<String>, vars: Map<String, String>,
-            readyMarker: String, timeoutMs: Long, cancel: Cancel
+            readyMarker: String, timeoutMs: Long, cancel: Cancel, lostMarker: String? = null, listen: (String) -> Unit = {}
         ): Core {
             val file = File(env.binDir, binary)
             if (!file.exists()) throw IllegalStateException("$binary is missing")
@@ -92,7 +94,7 @@ class Core private constructor(private val name: String, private val process: Pr
             val pb = ProcessBuilder(listOf(file.absolutePath) + args).directory(env.workDir).redirectErrorStream(true)
             pb.environment().putAll(vars)
             pb.environment()["HOME"] = env.workDir.absolutePath
-            val core = Core(binary, pb.start(), readyMarker)
+            val core = Core(binary, pb.start(), readyMarker, lostMarker, listen)
             Thread({
                 try {
                     BufferedReader(InputStreamReader(core.process.inputStream)).use { r ->

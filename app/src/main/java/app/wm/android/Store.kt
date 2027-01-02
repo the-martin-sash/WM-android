@@ -16,6 +16,7 @@ import app.wm.core.Plan
 import app.wm.core.Protocol
 import app.wm.core.Update
 import app.wm.core.Way
+import app.wm.core.Wrap
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -68,6 +69,19 @@ class Store(context: Context) {
     var operaRoad: String?
         get() = p.getString("opera_road", null)
         set(v) = p.edit { putString("opera_road", v) }
+
+    /** The button "Psiphon", the other spare way. */
+    var psiphon: Boolean
+        get() = p.getBoolean("psiphon", false)
+        set(v) = p.edit { putBoolean("psiphon", v) }
+
+    /** Psiphon's wrappings that the check found working on [network], the quickest first. */
+    fun wraps(network: String): List<Wrap> = p.getString("wraps:$network", null).orEmpty().split(",").mapNotNull { n -> Wrap.entries.firstOrNull { it.name == n } }
+    fun setWraps(network: String, l: List<Wrap>) = p.edit { putString("wraps:$network", l.joinToString(",") { it.name }) }
+    /** Wrapping and country of the last connection through Psiphon, for the settings. */
+    var psiphonLast: String?
+        get() = p.getString("psiphon_last", null)
+        set(v) = p.edit { putString("psiphon_last", v) }
 
     /** Up to 0.7.0 the button was there for all: those who have Opera chosen keep it. */
     fun migrate() {

@@ -251,6 +251,43 @@ class EngineTest {
         assertEquals("abcdefg", String(s.readBytes()))
     }
 
+    @Test fun psiphonConfigAndNotices() {
+        val all = Wrap.entries.flatMap { it.protocols.toList() }
+        assertEquals(all.size, all.toSet().size)
+        assertEquals(Wrap.CONDUIT, Wrap.of("INPROXY-WEBRTC-OSSH"))
+        assertEquals(null, Wrap.of("?"))
+        val c = MiniJson.parseObject(Psiphon.config(java.io.File("/x"), listOf(Wrap.OSSH, Wrap.QUIC), listOf(Wrap.QUIC, Wrap.TLS), "WIFI", 1080, false))!!
+        assertEquals(listOf("OSSH", "QUIC-OSSH"), c["LimitTunnelProtocols"])
+        assertEquals(listOf("QUIC-OSSH"), c["InitialLimitTunnelProtocols"])
+        assertTrue("DisableReplay" !in c)
+        val n = Psiphon.parse("""{"data":{"diagnosticID":"a","protocol":"OSSH"},"noticeType":"ActiveTunnel","timestamp":"t"}""")!!
+        assertEquals("ActiveTunnel", n.first)
+        assertEquals("OSSH", n.second["protocol"])
+        assertEquals(null, Psiphon.parse("panic: {"))
+        assertEquals("dial: timeout after # s", Psiphon.short("psiphon.x#12: server 77: dial: timeout after 20 s"))
+    }
+
+    /** The whole start with a program that talks as Psiphon's core does. */
+    @Test fun psiphonWithoutServers() {
+        val root = java.nio.file.Files.createTempDirectory("wm").toFile()
+        java.io.File(root, "libpsiphon.so").apply {
+            writeText("""#!/bin/sh
+                echo '{"data":{"count":3},"noticeType":"CandidateServers"}'
+                echo '{"data":{"protocol":"OSSH"},"noticeType":"ConnectingServer"}'
+                echo '{"data":{"message":"psiphon.dial#7: i/o timeout"},"noticeType":"Info"}'
+                exec sleep 30
+            """.trimIndent() + "\n"); setExecutable(true)
+        }
+        val log = ArrayList<String>()
+        val p = Psiphon(Env(root, root, { log += it }), java.io.File(root, "p"), null)
+        val r = p.check(Wrap.OSSH, "WIFI", Cancel(), 1_500)
+        assertTrue(!r.works && !r.noServers && "no connection in 1 s" in r.why, r.toString())
+        assertTrue("servers 3, tried 1" in log.single() && "i/o timeout x1" in log.single(), log.toString())
+        val cancel = Cancel()
+        Thread { Thread.sleep(300); cancel.cancel() }.start()
+        assertFailsWith<Cancelled> { p.check(Wrap.OSSH, "WIFI", cancel, 20_000) }
+    }
+
     @Test fun silenceIsAStall() {
         // a proxy that gives a short answer and then nothing: as some of Opera's servers do
         ServerSocket(0).use { srv ->

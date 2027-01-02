@@ -23,5 +23,6 @@ dependencies {
 tasks.register<JavaExec>("live") {
     classpath = live.runtimeClasspath
     mainClass.set("LiveKt")
+    providers.gradleProperty("servers").orNull?.let { systemProperty("servers", it) }
     args(listOf(providers.gradleProperty("cores").getOrElse("../app/src/main/jniLibs/x86_64")) + listOfNotNull(providers.gradleProperty("mode").orNull))
 }

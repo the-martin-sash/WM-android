@@ -221,7 +221,7 @@
     <string name="donate_short">Поддержать</string>
     <string name="donate">Поддержать через CloudTips</string>
     <string name="donate_text">WM бесплатный и без рекламы. Если он вам помогает, можно поддержать разработчика.</string>
-    <string name="about_exits">WARP² открывает второй туннель через бесплатные публичные шлюзы за границей, они видят только зашифрованные пакеты. Режим Opera работает без WARP, через её бесплатные серверы: Opera видит ваш адрес, сайты – нет.</string>
+    <string name="about_exits">WARP² открывает второй туннель через бесплатные публичные шлюзы за границей, они видят только зашифрованные пакеты. Режимы Opera и Psiphon работают без WARP, через свои серверы: они видят ваш адрес, сайты – нет.</string>
     <string name="exit_warp_spoken">WARP в квадрате</string>
     <string name="set_share">Поделиться аккаунтом</string>
     <string name="set_share_note">Файл для другого человека или телефона</string>
@@ -255,4 +255,26 @@
     <string name="set_more">Дополнительно</string>
     <string name="set_opera">Режим Opera</string>
     <string name="set_opera_note">Запасной путь, если WARP заблокирован. Без звонков и игр</string>
+    <string name="set_psiphon">Режим Psiphon</string>
+    <string name="set_psiphon_note">Без WARP, подключается долго. Psiphon видит ваш адрес и собирает статистику</string>
+    <string name="psi_check">Проверка Psiphon</string>
+    <string name="psi_check_note">Какие обёртки проходят в этой сети</string>
+    <string name="psi_last">Последний раз через Psiphon: %1$s</string>
+    <string name="exit_psiphon_note">Запасной путь, подключается долго</string>
+    <string name="try_psiphon">Psiphon ищет рабочий путь. Первый раз это может занять несколько минут</string>
+    <string name="fail_psiphon">Psiphon не подключился в этой сети</string>
+    <string name="psi_intro">WM по очереди попробует все обёртки, в которых Psiphon прячет трафик, до 2 минут на каждую. На это время сам WM выключится. Запускайте в той сети, которую хотите проверить: в мобильной или в Wi-Fi.</string>
+    <string name="psi_running">Идёт проверка, %1$d из %2$d, %3$s. До 2 минут на каждую, экран можно выключить</string>
+    <string name="psi_done">Работают %1$d из %2$d, %3$s</string>
+    <string name="psi_done_next">Теперь WM начнёт с самой быстрой</string>
+    <string name="psi_stopped">Остановлено. Проверено %1$d из %2$d</string>
+    <string name="psi_nonet">Нет интернета</string>
+    <string name="psi_send">Отправить журнал</string>
+    <string name="psi_wait">ждёт</string>
+    <string name="psi_now">проверяю</string>
+    <string name="psi_no">не прошла</string>
+    <string name="psi_none">нет серверов</string>
+    <string name="psi_sec">%1$d с</string>
+    <string name="psi_wifi">Wi-Fi</string>
+    <string name="psi_mobile">мобильная сеть</string>
 </resources>

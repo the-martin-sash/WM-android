@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import app.wm.core.Exit
 import app.wm.core.LocalSocks
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -24,7 +25,7 @@ data class UiState(
     /** FAIL, ON: the protocol or the address is set by hand. */
     val manual: Boolean = false,
     val done: Int = 0, val total: Int = 0, val working: Int = 0,
-    /** ON: SystemClock.elapsedRealtime of the connection. */
+    /** ON: SystemClock.elapsedRealtime of the connection; TRY through Psiphon: of the start, it takes its time. */
     val since: Long = 0,
     /** ON: P-256 is used although the post-quantum exchange is chosen. */
     val classicInstead: Boolean = false,
@@ -36,8 +37,8 @@ data class UiState(
     val known: Boolean = false,
     /** TRY, AGAIN: on mobile data that way is silent; the others are being tried. */
     val stuck: Boolean = false,
-    /** TRY, FAIL, AGAIN: through Opera, without WARP. */
-    val opera: Boolean = false,
+    /** TRY, FAIL, AGAIN: without WARP, through Opera or Psiphon. */
+    val spare: Exit? = null,
     /** The link was there and is gone: the apps wait (paused) or go around the tunnel (direct). */
     val paused: Boolean = false,
     val direct: Boolean = false,
@@ -87,12 +88,12 @@ class App : Application() {
         Wm.note("WM ${BuildConfig.VERSION_NAME}, Android ${Build.VERSION.RELEASE}, ${Build.SUPPORTED_ABIS.firstOrNull()}")
     }
 
-    /** usque and opera-proxy left by a killed WM would keep Cloudflare's session of our key busy. */
+    /** usque and the others left by a killed WM would keep Cloudflare's session of our key busy. */
     private fun killLeftovers() {
         val dir = applicationInfo.nativeLibraryDir
         java.io.File("/proc").list()?.mapNotNull { it.toIntOrNull() }?.forEach { pid ->
             val cmd = try { java.io.File("/proc/$pid/cmdline").readText() } catch (_: Exception) { return@forEach }
-            if (cmd.startsWith(dir) || cmd.startsWith("/data/app/") && cmd.contains(packageName) && (cmd.contains("libusque.so") || cmd.contains("libopera.so") || cmd.contains("libawg.so")))
+            if (cmd.startsWith(dir) || cmd.startsWith("/data/app/") && cmd.contains(packageName) && (cmd.contains("libusque.so") || cmd.contains("libopera.so") || cmd.contains("libpsiphon.so") || cmd.contains("libawg.so")))
                 android.os.Process.killProcess(pid)
         }
         java.io.File(noBackupFilesDir, "core").listFiles()?.forEach { it.delete() }

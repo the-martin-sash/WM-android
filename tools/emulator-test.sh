@@ -348,6 +348,22 @@ if [ $ROOT = 1 ]; then
 fi
 tap "$(t Настройки Settings)"; sleep 2; reach "$(t 'Режим Opera' 'Opera mode')"; sleep 2; adb shell input keyevent BACK; sleep 1
 ok "hiding Opera moves to WARP inside WARP" 'wait_for ON 120 && [ "$(chosen)" = WARP ]'; shot opera-hidden
+# Psiphon: the mode, and the check that tries its wrappings one by one
+tap "$(t Настройки Settings)"; sleep 2; reach "$(t 'Режим Psiphon' 'Psiphon mode')"; sleep 1; shot psiphon-setting
+adb shell input keyevent BACK; sleep 2; go_out Psiphon; sleep 5; shot psiphon-try; T0=$(date +%s)
+ok "Psiphon connects" 'wait_for ON 310 && [ "$(chosen)" = PSIPHON ]'; say "it took $(($(date +%s) - T0)) s"; sleep 6; shot on-psiphon
+log | grep "Psiphon" | tail -4 | cut -c1-400
+for i in 1 2 3; do O="$(trace "" 8)"; echo "$O" | grep -q "^ip=" && break; sleep 3; done; echo "$O" | grep -E "^(HTTP|ip|loc|warp)|nc:"
+ok "names and traffic go through Psiphon" 'echo "$O" | grep -q "^warp=off" && ! echo "$O" | grep -q "^ip=$(curl -fsS https://api.ipify.org)$"'
+[ "$API" -ge 30 ] && ok "UDP does not leave past Psiphon" '[ "$(udp)" -lt 13 ]'
+go_out WARP; wait_for ON 60
+tap "$(t Настройки Settings)"; sleep 2; reach "$(t 'Проверка Psiphon' 'Check of Psiphon')"; sleep 2; shot psiphon-check
+tap "$(t Начать Start)"; sleep 40; shot psiphon-running
+ok "the check turns WM off" '[ -z "$(state)" ] || [ "$(state)" = OFF ]'
+ok "its core runs" '[ -n "$(adb shell pidof libpsiphon.so)" ]'
+sleep 100; tap "$(t Остановить Stop)"; sleep 4; shot psiphon-stopped
+ok "the check leaves no core behind" '[ -z "$(adb shell pidof libpsiphon.so)" ]'
+adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 1; adb shell input tap $LOGO; wait_for ON 60
 go_out WARP
 # the exit may come back in the very second of the tap: then the button is gone, and the switch is there
 wait_for ON 60; [ "$(chosen)" = CLOUDFLARE ] || go_out WARP

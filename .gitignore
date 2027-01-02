@@ -8,3 +8,5 @@ keystore.properties
 app/src/main/jniLibs/
 .idea/
 .kotlin/
+tools/psiphon/host/
+app/src/main/assets/psiphon-servers.txt

@@ -222,7 +222,7 @@
     <string name="donate_short">Support</string>
     <string name="donate">Support through CloudTips</string>
     <string name="donate_text">WM is free and has no ads. If it helps you, you can support the developer.</string>
-    <string name="about_exits">WARP² opens a second tunnel through free public gateways abroad, which see only encrypted packets. The Opera mode works without WARP, through its free servers: Opera sees your address, sites do not.</string>
+    <string name="about_exits">WARP² opens a second tunnel through free public gateways abroad, which see only encrypted packets. The Opera and Psiphon modes work without WARP, through their own servers: those see your address, sites do not.</string>
     <string name="exit_warp_spoken">WARP squared</string>
     <string name="set_share">Share an account</string>
     <string name="set_share_note">A file for another person or phone</string>
@@ -256,4 +256,26 @@
     <string name="set_more">More</string>
     <string name="set_opera">Opera mode</string>
     <string name="set_opera_note">A spare way for when WARP is blocked. Without calls and games</string>
+    <string name="set_psiphon">Psiphon mode</string>
+    <string name="set_psiphon_note">Without WARP, slow to connect. Psiphon sees your address and keeps statistics</string>
+    <string name="psi_check">Check of Psiphon</string>
+    <string name="psi_check_note">Which wrappings get through on this network</string>
+    <string name="psi_last">The last time through Psiphon: %1$s</string>
+    <string name="exit_psiphon_note">A spare way, slow to connect</string>
+    <string name="try_psiphon">Psiphon looks for a way that works. The first time it may take several minutes</string>
+    <string name="fail_psiphon">Psiphon did not connect on this network</string>
+    <string name="psi_intro">WM tries the ways Psiphon hides its traffic one by one, up to 2 minutes each. It will turn off for that. Start it on the network you want to know about, mobile data or Wi-Fi.</string>
+    <string name="psi_running">Checking %1$d of %2$d on %3$s. Up to 2 minutes each, the screen may be off</string>
+    <string name="psi_done">%1$d of %2$d work on %3$s</string>
+    <string name="psi_done_next">WM will begin with the quickest now</string>
+    <string name="psi_stopped">Stopped. Checked %1$d of %2$d</string>
+    <string name="psi_nonet">No internet</string>
+    <string name="psi_send">Send the log</string>
+    <string name="psi_wait">waits</string>
+    <string name="psi_now">checking</string>
+    <string name="psi_no">no</string>
+    <string name="psi_none">no servers</string>
+    <string name="psi_sec">%1$d s</string>
+    <string name="psi_wifi">Wi-Fi</string>
+    <string name="psi_mobile">mobile data</string>
 </resources>

@@ -21,15 +21,19 @@ jobs:
       - id: cache
         uses: actions/cache@v4
         with:
-          path: app/src/main/jniLibs
-          key: cores-${{ hashFiles('tools/usque/**', 'tools/opera/**', 'tools/awg/**', 'awg-helper/**') }}
+          path: |
+            app/src/main/jniLibs
+            tools/psiphon/host
+          key: cores-${{ hashFiles('tools/usque/**', 'tools/opera/**', 'tools/awg/**', 'awg-helper/**', 'tools/psiphon/build-core.sh', 'tools/psiphon/wm.patch') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/setup-go@v5
         with: { go-version: stable, cache: false }
       - if: steps.cache.outputs.cache-hit != 'true'
-        run: bash tools/usque/build-core.sh && bash tools/opera/build-core.sh && bash tools/awg/build-core.sh
+        run: bash tools/usque/build-core.sh && bash tools/opera/build-core.sh && bash tools/awg/build-core.sh && bash tools/psiphon/build-core.sh
       - uses: actions/upload-artifact@v4
         with: { name: cores, path: app/src/main/jniLibs, retention-days: 3 }
+      - uses: actions/upload-artifact@v4
+        with: { name: psiphon-host, path: tools/psiphon/host, retention-days: 3 }
 
   engine:
     name: engine and the real WARP
@@ -42,8 +46,12 @@ jobs:
       - uses: actions/setup-java@v4
         with: { java-version: '21', distribution: temurin }
       - uses: gradle/actions/setup-gradle@v4
+      # the one inside the APK is for Android only
+      - uses: actions/download-artifact@v4
+        with: { name: psiphon-host, path: app/src/main/jniLibs/x86_64 }
+      - run: python3 tools/psiphon/servers.py psiphon-servers.txt
       - run: ./gradlew :engine:test --stacktrace
-      - run: chmod +x app/src/main/jniLibs/x86_64/* && ./gradlew :engine:live -q -Pcores="$PWD/app/src/main/jniLibs/x86_64"
+      - run: chmod +x app/src/main/jniLibs/x86_64/* && ./gradlew :engine:live -q -Pcores="$PWD/app/src/main/jniLibs/x86_64" -Pservers="$PWD/psiphon-servers.txt"
       - name: WARP over IPv6
         if: always()
         run: bash tools/live6.sh "$PWD/app/src/main/jniLibs/x86_64"
@@ -62,6 +70,7 @@ jobs:
         with: { java-version: '21', distribution: temurin }
       - uses: gradle/actions/setup-gradle@v4
       - run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;29.0.14206865" "platforms;android-36" >/dev/null
+      - run: python3 tools/psiphon/servers.py app/src/main/assets/psiphon-servers.txt
       - id: v
         run: echo "version=$(sed -n 's/^val appVersionName = "\(.*\)"$/\1/p' app/build.gradle.kts)" >> "$GITHUB_OUTPUT"
       - id: key
@@ -96,7 +105,7 @@ jobs:
           BT="$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)"
           for f in out/*.apk; do "$BT/apksigner" verify --print-certs "$f" | grep -E 'DN|SHA-256' | head -2; done
           unzip -l out/WM-*-universal.apk | grep -E 'lib/.*\.so'
-          for abi in arm64-v8a armeabi-v7a x86_64; do for l in usque opera awg hev-socks5-tunnel hev-tunnel-jni; do
+          for abi in arm64-v8a armeabi-v7a x86_64; do for l in usque opera awg psiphon hev-socks5-tunnel hev-tunnel-jni; do
             unzip -l out/WM-*-universal.apk | grep -q "lib/$abi/lib$l.so" || { echo "no $l for $abi"; exit 1; }
           done; done
           (cd out && sha256sum *.apk > SHA256SUMS.txt)
@@ -118,7 +127,7 @@ jobs:
   emulator:
     needs: apk
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:

@@ -1,7 +1,7 @@
 package app.wm.core
 
-/** Where the traffic leaves for the internet: from WARP, from a WARP inside it abroad, or through Opera's servers without WARP. */
-enum class Exit { CLOUDFLARE, WARP, OPERA }
+/** Where the traffic leaves for the internet: from WARP, from a WARP inside it abroad, or, [direct], without WARP through the servers of Opera or Psiphon. */
+enum class Exit(val direct: Boolean = false) { CLOUDFLARE, WARP, OPERA(true), PSIPHON(true) }
 
 /**
  * WARP inside WARP. Cloudflare gives an address of the country a device

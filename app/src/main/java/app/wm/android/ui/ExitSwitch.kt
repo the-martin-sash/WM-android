@@ -37,9 +37,9 @@ fun donate(c: Context) {
     try { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(DONATE))) } catch (_: Exception) {}
 }
 
-/** WARP, WARP inside WARP and, if it is not hidden, Opera; under it what the sites see; [country]: two letters, known a moment after the connection. */
+/** WARP, WARP inside WARP and, those of Opera and Psiphon that are not hidden; under it what the sites see; [country]: two letters, known a moment after the connection. */
 @Composable
-fun ExitSwitch(exit: Exit, opera: Boolean, country: String?, ink: Color, back: Color, pick: (Exit) -> Unit) {
+fun ExitSwitch(exit: Exit, spare: List<Exit>, country: String?, ink: Color, back: Color, pick: (Exit) -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth().border(2.dp, ink, RoundedCornerShape(28.dp)).padding(4.dp).selectableGroup()) {
             @Composable fun part(name: AnnotatedString, on: Boolean, spoken: String? = null, choose: () -> Unit) = Box(
@@ -52,12 +52,13 @@ fun ExitSwitch(exit: Exit, opera: Boolean, country: String?, ink: Color, back: C
                 append("WARP")
                 withStyle(SpanStyle(fontSize = 12.sp, baselineShift = BaselineShift(.45f))) { append("2") }
             }, exit == Exit.WARP, stringResource(R.string.exit_warp_spoken)) { pick(Exit.WARP) }
-            if (opera) part(AnnotatedString("Opera"), exit == Exit.OPERA) { pick(Exit.OPERA) }
+            for (e in spare) part(AnnotatedString(if (e == Exit.OPERA) "Opera" else "Psiphon"), exit == e) { pick(e) }
         }
         val seen = country?.let { stringResource(R.string.exit_seen, java.util.Locale("", it).displayCountry) }
         val note = when (exit) {
             Exit.CLOUDFLARE -> seen ?: stringResource(R.string.exit_cf_note)
             Exit.WARP -> seen ?: stringResource(R.string.exit_warp_note)
+            Exit.PSIPHON -> seen ?: stringResource(R.string.exit_psiphon_note)
             Exit.OPERA -> if (seen != null) "${stringResource(R.string.exit_eu)}. $seen" else stringResource(R.string.exit_opera_note)
         }
         Text(

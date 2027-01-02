@@ -184,6 +184,20 @@ fun main(args: Array<String>) {
         } finally { x.stop(); t.stop() }
         Opera.open(env, road, cancel).let { (y, again) -> y.stop(); "the next time: $again" }
     }
+    step("Psiphon, every wrapping") {
+        val p = Psiphon(env, File(env.workDir.absoluteFile.parentFile, "psiphon"), System.getProperty("servers")?.let { File(it) })
+        val from = System.nanoTime()
+        val l = p.open(Wrap.entries.toList(), emptyList(), "WIFI", 180_000, cancel)
+        try {
+            println("        ${l.protocol} in ${l.region}, ${l.ms} ms: ${seen(l.tunnel)}, Telegram ${Reach.telegram(Dialers.socks(l.tunnel.socks))}, YouTube ${Reach.youtube(Dialers.socks(l.tunnel.socks))}")
+        } finally { l.tunnel.stop() }
+        val again = p.open(Wrap.entries.toList(), listOfNotNull(Wrap.of(l.protocol)), "WIFI", 180_000, cancel)
+        println("        the next time: ${again.protocol}, ${again.ms} ms")
+        again.tunnel.stop()
+        val all = Wrap.entries.map { w -> p.check(w, "WIFI", cancel, 60_000).also { println("        $it") } }
+        check(all.count { it.works } >= 2) { "only ${all.count { it.works }} work" }
+        "${all.count { it.works }} of ${all.size} work, ${(System.nanoTime() - from) / 1_000_000_000} s in all"
+    }
     step("HTTP/2 on other addresses") {
         val f = Scanner(env, account, false, cancel).check(ScanPlan.byHand(Protocol.H2, listOf(443), listOf("ozon.ru"), ""))
         "${f.size} of 18"

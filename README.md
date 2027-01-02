@@ -13,7 +13,7 @@ Android-приложение «одна кнопка» для Cloudflare WARP п
 - **Подключение.** Для каждой сети (Wi-Fi или мобильный оператор) помнит, что сработало, и начинает с этого. Если на мобильной сети прежний путь молчит, WM сразу советует выключить и включить мобильные данные, а после этого первым пробует HTTP/3. VPN включается только после проверки туннеля.
 - **Запасной аккаунт.** Создаётся через туннель после первого подключения. WM переходит на него, если основной перестал работать.
 - **Приложения.** Все через туннель, все кроме выбранных или только выбранные. Смена не рвёт туннель.
-- **Выход в интернет.** Обычный WARP даёт адрес страны, из которой вы подключились. WARP² (WARP внутри WARP) открывает второй туннель изнутри первого через публичный шлюз NAT64 за границей ([nat64.xyz](https://nat64.xyz)), и адрес становится оттуда; шлюз видит только зашифрованные пакеты. Сначала WM пробует быстрый выход: через шлюз делается только подключение по HTTP/3, а потом то же соединение переходит на ваш канал, и трафик идёт без крюка. Если перевести соединение не вышло, весь трафик идёт через шлюз. Обе идеи взяты из [Aether](https://github.com/CluvexStudio/Aether). Запасной вариант на случай, если заблокируют сам WARP, – бесплатные серверы Opera, без WARP: только TCP, без звонков, Opera видит ваш адрес. Кнопка включается в настройках, «Дополнительно» → «Режим Opera».
+- **Выход в интернет.** Обычный WARP даёт адрес страны, из которой вы подключились. WARP² (WARP внутри WARP) открывает второй туннель изнутри первого через публичный шлюз NAT64 за границей ([nat64.xyz](https://nat64.xyz)), и адрес становится оттуда; шлюз видит только зашифрованные пакеты. Сначала WM пробует быстрый выход: через шлюз делается только подключение по HTTP/3, а потом то же соединение переходит на ваш канал, и трафик идёт без крюка. Если перевести соединение не вышло, весь трафик идёт через шлюз. Обе идеи взяты из [Aether](https://github.com/CluvexStudio/Aether). Запасной вариант на случай, если заблокируют сам WARP, – бесплатные серверы Opera, без WARP: только TCP, без звонков, Opera видит ваш адрес. Ещё один – [Psiphon](https://github.com/Psiphon-Labs/psiphon-tunnel-core): SSH в разных обёртках до его серверов, тоже только TCP. «Проверка Psiphon» показывает, какие обёртки проходят в вашей сети. Обе кнопки включаются в настройках, «Дополнительно».
 - **Торренты.** Программы, которые открывают magnet-ссылки, WM пускает мимо туннеля, и они показывают ваш настоящий IP. Выключается в «Приложениях», целиком или для отдельной программы.
 - **Обновление.** Раз в день WM ищет новую версию на GitHub. Скачивает и ставит её только после вашего согласия, проверив SHA-256, ключ подписи и номер версии.
 - **Плитка и уведомление.** Включить и выключить WM можно из быстрых настроек.
@@ -30,12 +30,12 @@ Android-приложение «одна кнопка» для Cloudflare WARP п
 - `engine` – весь подбор пути, регистрация и сканер, чистый Kotlin без Android. `./gradlew :engine:test`, а `./gradlew :engine:live` проверяет его на настоящем WARP.
 - `app` – экраны и служба VPN. Трафик приложений идёт через [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) в локальный SOCKS5 программы [usque](https://github.com/Diniboy1123/usque), которая держит MASQUE.
 - `awg-helper` – AmneziaWG с SOCKS5 на основе amneziawg-go.
-- `tools/usque`, `tools/opera`, `tools/awg` – сборка этих программ скриптами `build-core.sh`, потом `./gradlew :app:assembleRelease`.
+- `tools/usque`, `tools/opera`, `tools/awg`, `tools/psiphon` – сборка этих программ скриптами `build-core.sh`, потом `./gradlew :app:assembleRelease`.
 - `tools/emulator-test.sh` – проверка готового APK на эмуляторе.
 
 ## In English
 
-WM is an unofficial one-button Android client for Cloudflare WARP over MASQUE. It registers a free account, finds a working address, port and SNI with real tunnels, and says "Connected" only after a real request went through. It can also leave through another country (WARP inside WARP), or go through Opera when WARP is blocked. Stable versions and test builds (marked "Pre-release") are in [Releases](https://github.com/the-martin-sash/WM-android/releases).
+WM is an unofficial one-button Android client for Cloudflare WARP over MASQUE. It registers a free account, finds a working address, port and SNI with real tunnels, and says "Connected" only after a real request went through. It can also leave through another country (WARP inside WARP), or go through Opera or Psiphon when WARP is blocked. Stable versions and test builds (marked "Pre-release") are in [Releases](https://github.com/the-martin-sash/WM-android/releases).
 
 ## Поддержать
 

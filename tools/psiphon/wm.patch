@@ -1,0 +1,58 @@
+diff --git a/psiphon/socksProxy.go b/psiphon/socksProxy.go
+index 7fe8f63..e141256 100644
+--- a/psiphon/socksProxy.go
++++ b/psiphon/socksProxy.go
+@@ -157,6 +157,11 @@ loop:
+ 			proxy.tunneler.SignalComponentFailure()
+ 			break loop
+ 		}
++		if !wmSocksLogin(socksConnection) {
++			_ = socksConnection.Reject()
++			socksConnection.Close()
++			continue
++		}
+ 		go func() {
+ 			err := proxy.socksConnectionHandler(socksConnection)
+ 			if err != nil {
+diff --git a/psiphon/wm.go b/psiphon/wm.go
+new file mode 100644
+index 0000000..ffd8655
+--- /dev/null
++++ b/psiphon/wm.go
+@@ -0,0 +1,18 @@
++package psiphon
++
++import (
++	"crypto/subtle"
++	"os"
++
++	socks "github.com/Psiphon-Labs/goptlib"
++)
++
++// WM (github.com/the-martin-sash/WM-android): without a login any app on the
++// phone could use the local proxy, those that go around the tunnel as well.
++// WM_PROXY_AUTH is "user:password"; empty or not set: nobody is let in.
++var wmProxyAuth = os.Getenv("WM_PROXY_AUTH")
++
++func wmSocksLogin(conn *socks.SocksConn) bool {
++	given := conn.Req.Username + ":" + conn.Req.Password
++	return len(wmProxyAuth) > 1 && subtle.ConstantTimeCompare([]byte(given), []byte(wmProxyAuth)) == 1
++}
+diff --git a/vendor/github.com/Psiphon-Labs/goptlib/socks.go b/vendor/github.com/Psiphon-Labs/goptlib/socks.go
+index a3d75d0..b6e089e 100644
+--- a/vendor/github.com/Psiphon-Labs/goptlib/socks.go
++++ b/vendor/github.com/Psiphon-Labs/goptlib/socks.go
+@@ -306,10 +306,11 @@ func socks5NegotiateAuth(rw *bufio.ReadWriter) (method byte, err error) {
+ 			}
+ 		*/
+ 		switch m {
+-		case socksAuthNoneRequired:
++		// WM: the login comes first, see psiphon/wm.go
++		case socksAuthUsernamePassword:
+ 			method = m
+ 
+-		case socksAuthUsernamePassword:
++		case socksAuthNoneRequired:
+ 			if method == socksAuthNoAcceptableMethods {
+ 				method = m
+ 			}

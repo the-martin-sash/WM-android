@@ -7,8 +7,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val appVersionName = "0.7.1"
-val appVersionCode = 9
+val appVersionName = "0.8.0"
+val appVersionCode = 10
 
 // Made by CI from the repository secrets; without it the APK gets the debug key
 val signing = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { f ->
@@ -65,7 +65,7 @@ android {
             useLegacyPackaging = true
             // a 32-bit x86 phone would get the app without its programs
             excludes += "lib/x86/**"
-            keepDebugSymbols += setOf("**/libusque.so", "**/libopera.so", "**/libawg.so")
+            keepDebugSymbols += setOf("**/libusque.so", "**/libopera.so", "**/libawg.so", "**/libpsiphon.so")
         }
     }
     splits {

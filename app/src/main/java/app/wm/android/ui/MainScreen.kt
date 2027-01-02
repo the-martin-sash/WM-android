@@ -50,7 +50,7 @@ private const val TERMS = "https://www.cloudflare.com/application/terms/"
 fun MainScreen(
     s: UiState, firstRun: Boolean, apps: String, pause: Boolean, update: String?, onUpdate: () -> Unit,
     onPress: () -> Unit, onSettings: () -> Unit, onImport: () -> Unit, onApps: () -> Unit, onPause: (Boolean) -> Unit, onAuto: () -> Unit,
-    exit: Exit, opera: Boolean, onExit: (Exit) -> Unit, onDonate: () -> Unit
+    exit: Exit, spare: List<Exit>, onExit: (Exit) -> Unit, onDonate: () -> Unit
 ) {
     val on = s.stage == Stage.ON
     val back by animateColorAsState(
@@ -99,7 +99,7 @@ fun MainScreen(
             ) {
                 Below(s, ink, firstRun, onImport, onAuto) { onExit(Exit.CLOUDFLARE) }
                 // not before the first connection: that one needs no choice
-                if (s.stage == Stage.ON || s.stage == Stage.OFF && (!firstRun || opera)) ExitSwitch(exit, opera, s.country, ink, back, onExit)
+                if (s.stage == Stage.ON || s.stage == Stage.OFF && (!firstRun || spare.isNotEmpty())) ExitSwitch(exit, spare, s.country, ink, back, onExit)
             }
             Column(Modifier.padding(horizontal = 28.dp).padding(top = 8.dp, bottom = 12.dp)) {
                 Link(stringResource(R.string.apps), apps, ink, onApps)
@@ -135,14 +135,16 @@ private fun RowScope.TwoLines(title: String, note: String, ink: Color) = Column(
 }
 
 /** AGAIN on mobile data that lets nothing through. */
-private val UiState.mobileHint get() = (hint || stuck) && cellular && !opera
+private val UiState.mobileHint get() = (hint || stuck) && cellular && spare == null
+
+private val UiState.spareFailed get() = if (spare == Exit.OPERA) R.string.fail_opera else R.string.fail_psiphon
 
 @Composable
 private fun words(s: UiState): Pair<String, String> = when (s.stage) {
     Stage.OFF -> stringResource(R.string.off) to stringResource(if (s.revoked) R.string.off_revoked else R.string.off_text)
     Stage.SCAN -> stringResource(R.string.scan) to stringResource(R.string.scan_text, s.done, s.total, s.working)
     Stage.TRY -> stringResource(R.string.trying) to if (s.exiting) stringResource(R.string.try_exit)
-        else if (s.opera) stringResource(R.string.try_opera)
+        else if (s.spare != null) stringResource(if (s.spare == Exit.OPERA) R.string.try_opera else R.string.try_psiphon)
         else if (s.stuck) stringResource(R.string.try_stuck)
         else if (s.known) stringResource(R.string.try_known) else when (s.attempt) {
         0 -> stringResource(R.string.try_account)
@@ -151,10 +153,10 @@ private fun words(s: UiState): Pair<String, String> = when (s.stage) {
         else -> stringResource(R.string.try_next, s.attempt)
     }
     Stage.ON -> stringResource(R.string.on) to stringResource(when { s.awg -> if (s.manual) R.string.on_awg_manual else R.string.on_awg; s.classicInstead -> R.string.on_classic; else -> R.string.on_text })
-    Stage.AGAIN -> stringResource(R.string.again) to (if (s.mobileHint) stringResource(R.string.again_stuck) + " " else if (s.opera && s.hint) stringResource(R.string.fail_opera) + ". " else "") +
+    Stage.AGAIN -> stringResource(R.string.again) to (if (s.mobileHint) stringResource(R.string.again_stuck) + " " else if (s.spare != null && s.hint) stringResource(s.spareFailed) + ". " else "") +
         stringResource(if (s.direct) R.string.again_direct else R.string.again_paused)
     Stage.FAIL -> stringResource(R.string.fail) to stringResource(
-        when { s.opera -> R.string.fail_opera; s.noAccount -> R.string.fail_account; s.manual -> R.string.fail_manual; s.cellular -> R.string.fail_mobile; else -> R.string.fail_other }
+        when { s.spare != null -> s.spareFailed; s.noAccount -> R.string.fail_account; s.manual -> R.string.fail_manual; s.cellular -> R.string.fail_mobile; else -> R.string.fail_other }
     )
     Stage.NOEXIT -> stringResource(R.string.noexit) to stringResource(if (s.paused) R.string.noexit_paused else if (s.direct) R.string.again_direct else R.string.noexit_text)
     Stage.NONET -> stringResource(R.string.nonet) to stringResource(if (s.hint) R.string.nonet_back else R.string.nonet_text)
@@ -205,7 +207,7 @@ private fun ColumnScope.Below(s: UiState, ink: Color, firstRun: Boolean, onImpor
         line(id)
         openMobile()
     }
-    @Composable fun operaHint() {
+    @Composable fun spareHint() {
         line(R.string.fail_opera_hint)
         BigButton(stringResource(R.string.noexit_cloudflare)) { onCloudflare() }
     }
@@ -223,13 +225,16 @@ private fun ColumnScope.Below(s: UiState, ink: Color, firstRun: Boolean, onImpor
             line(R.string.scan_note)
             BigButton(stringResource(R.string.scan_take), outlined = true, enabled = s.working > 0) { Wm.send(c, WmService.ENOUGH) }
         }
-        Stage.TRY -> if (s.stuck) mobileHint(R.string.stuck_hint) else line(R.string.press_cancel)
+        Stage.TRY -> if (s.stuck) mobileHint(R.string.stuck_hint) else {
+            if (s.since != 0L) Timer(s.since, ink)
+            line(R.string.press_cancel)
+        }
         Stage.NONET -> if (s.hint) openMobile() else line(R.string.press_cancel)
         Stage.NOEXIT -> {
             line(R.string.noexit_hint)
             BigButton(stringResource(R.string.noexit_cloudflare)) { onCloudflare() }
         }
-        Stage.AGAIN -> if (s.mobileHint) mobileHint(R.string.stuck_hint) else if (s.opera && s.hint) operaHint() else line(R.string.press_cancel)
+        Stage.AGAIN -> if (s.mobileHint) mobileHint(R.string.stuck_hint) else if (s.spare != null && s.hint) spareHint() else line(R.string.press_cancel)
         Stage.ON -> {
             Timer(s.since, ink)
             line(R.string.press_off)
@@ -240,7 +245,7 @@ private fun ColumnScope.Below(s: UiState, ink: Color, firstRun: Boolean, onImpor
             open(if (s.paused) Intent(Settings.ACTION_WIFI_SETTINGS) else Intent(Intent.ACTION_VIEW, Uri.parse("http://neverssl.com/")))
         }
         Stage.FAIL -> when {
-            s.opera -> operaHint()
+            s.spare != null -> spareHint()
             s.noAccount -> {
                 line(R.string.fail_account_hint)
                 BigButton(stringResource(R.string.set_import)) { onImport() }

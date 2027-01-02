@@ -93,6 +93,12 @@ class MainActivity : ComponentActivity() {
                 store.opera = on
                 if (!on && exit == Exit.OPERA) go(Exit.WARP)
             }
+            var psiphon by remember { mutableStateOf(store.psiphon) }
+            fun showPsiphon(on: Boolean) {
+                psiphon = on
+                store.psiphon = on
+                if (!on && exit == Exit.PSIPHON) go(Exit.WARP)
+            }
             fun leaveApps() {
                 screen = Screen.MAIN
                 Wm.send(this, WmService.APPS)
@@ -119,7 +125,7 @@ class MainActivity : ComponentActivity() {
                 when (screen) {
                     Screen.MAIN -> MainScreen(
                         state, !hasAccount, appsSummary(remember(screen, resumed, state.stage) { AppsRule.of(this, store) }), pause, found?.name?.takeIf { it != skipped }, { openUpdate(Screen.MAIN) }, ::press, { screen = Screen.SETTINGS }, ::pickFile,
-                        onApps = { screen = Screen.APPS }, exit = exit, opera = opera, onExit = ::go, onPause = { pause = it; store.pause = it },
+                        onApps = { screen = Screen.APPS }, exit = exit, spare = listOfNotNull(Exit.OPERA.takeIf { opera }, Exit.PSIPHON.takeIf { psiphon }), onExit = ::go, onPause = { pause = it; store.pause = it },
                         onAuto = { store.backToAuto(); connect() }, onDonate = { donate(this) }
                     )
                     Screen.APPS -> AppsScreen(store, ::leaveApps)
@@ -134,7 +140,7 @@ class MainActivity : ComponentActivity() {
                         store, found, { openUpdate(Screen.SETTINGS) }, hasAccount, store.spare != null, { screen = it },
                         scan = { store.backToAuto(); screen = Screen.MAIN; connect(scan = true) },
                         newAccount = { store.account = null; store.spareTriedAt = 0; hasAccount = false; screen = Screen.MAIN; connect() },
-                        import = ::pickFile, opera = opera, onOpera = ::showOpera
+                        import = ::pickFile, opera = opera, onOpera = ::showOpera, psiphon = psiphon, onPsiphon = ::showPsiphon
                     )
                     Screen.SNI -> SniScreen(store, { screen = Screen.SETTINGS }) { screen = Screen.MAIN; connect() }
                     Screen.KEYS -> KeysScreen(store, { screen = Screen.SETTINGS }) { screen = Screen.MAIN; connect() }
@@ -156,6 +162,10 @@ class MainActivity : ComponentActivity() {
                         connect()
                     }
                     Screen.SHARE -> ShareScreen(store) { screen = Screen.SETTINGS }
+                    Screen.PSIPHON -> PsiphonScreen({ screen = Screen.SETTINGS }) {
+                        if (Wm.state.value.stage != Stage.OFF) Wm.send(this, WmService.STOP)
+                        CheckService.start(this)
+                    }
                     Screen.LOG -> LogScreen { screen = Screen.SETTINGS }
                     Screen.ABOUT -> AboutScreen { screen = Screen.SETTINGS }
                 }
