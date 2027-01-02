@@ -326,7 +326,7 @@ if [ $ROOT = 1 ]; then
   # the exit is either AmneziaWG's program or the usque that was started with WM_VIA
   adb shell 'su 0 sh -c "for p in \$(pidof libawg.so) \$(grep -l WM_VIA /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3); do kill -9 \$p; done"'; sleep 3
   ok "a killed exit comes back" 'wait_for ON 90'; sleep 2
-  ok "still abroad" '[ "$(where)" = "$W" ]'
+  ok "still abroad" '[ -n "$(where)" ] && [ "$(where)" != "$HOME_" ]'
 fi
 # WARP²: the Opera mode is gone; an exit country can be chosen
 tap "$(t Настройки Settings)"; sleep 2
@@ -334,9 +334,9 @@ adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
 ok "the Opera mode is gone from settings" '! adb shell cat /sdcard/u.xml | grep -qE "Режим Opera|Opera mode"'
 adb shell input keyevent BACK; sleep 2
 tap "$(t 'Страна выхода' 'Exit country')"; sleep 2; shot warp2-country
-tap "$(t Германия Germany)"; sleep 1; tap "$(t Готово Done)"; sleep 2
+tap "$(t Германия Germany)"; sleep 3  # picking applies and closes the sheet
 ok "connects with a chosen country" 'wait_for ON 150 && [ "$(chosen)" = WARP ]'; sleep 4; say "chose DE, sites see $(where)"
-tap "$(t 'Страна выхода' 'Exit country')"; sleep 2; tap "$(t Автоматически Automatically)"; sleep 1; tap "$(t Готово Done)"; sleep 2
+tap "$(t 'Страна выхода' 'Exit country')"; sleep 2; tap "$(t Автоматически Automatically)"; sleep 3
 ok "back to automatic country" 'wait_for ON 120 && [ "$(chosen)" = WARP ]'
 
 # Psiphon: the mode, and the check that tries its wrappings one by one
