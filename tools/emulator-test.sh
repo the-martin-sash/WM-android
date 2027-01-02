@@ -32,6 +32,13 @@ PY
   [ -n "$xy" ] || { say "no '$1' on the screen"; bad=1; return 1; }
   adb shell input tap $xy
 }
+reach() { # the same lower on a long page
+  for i in 1 2 3 4 5 6; do
+    adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml > /tmp/u.xml
+    grep -qF "text=\"$1\"" /tmp/u.xml && break
+    adb shell input swipe 500 1400 500 700 500; sleep 2
+  done; tap "$1"
+}
 trace_as() { # the same as another app, by its uid (needs root)
   printf '%s\n' "(printf 'GET /cdn-cgi/trace HTTP/1.0\r\nHost: www.cloudflare.com\r\n\r\n'; sleep 4) | nc www.cloudflare.com 80" > /tmp/t.sh
   adb push /tmp/t.sh /data/local/tmp/t.sh >/dev/null; adb shell chmod 755 /data/local/tmp/t.sh
@@ -234,9 +241,7 @@ tap "$(t 'Сохранить и проверить' 'Save and check')"
 ok "connects with the post-quantum exchange" 'wait_for ON 60'; sleep 1; shot pq
 adb shell input tap $LOGO; sleep 3
 # --- WARP+ key and new versions
-down() { adb shell input swipe 500 1600 500 500 400; sleep 2; }
-tap "$(t Настройки Settings)"; sleep 2; down
-tap "$(t 'Ключ WARP+' 'WARP+ key')"; sleep 2
+tap "$(t Настройки Settings)"; sleep 2; reach "$(t 'Ключ WARP+' 'WARP+ key')"; sleep 2
 adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
 adb shell input tap $(adb shell cat /sdcard/u.xml | grep -oE '<node[^>]*class="android.widget.EditText"[^>]*>' | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/' | awk '{print int(($1+$3)/2), int(($2+$4)/2)}'); sleep 2
 adb shell input text aaaaaaaa-bbbbbbbb-cccccccc; sleep 2
@@ -244,11 +249,10 @@ tap "$(t 'Проверить и включить' 'Check and use')"; sleep 12; s
 adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
 ok "a wrong WARP+ key is refused" 'adb shell cat /sdcard/u.xml | grep -qE "не принял этот ключ|did not take this key"'
 adb shell dumpsys input_method | grep -q "mInputShown=true" && { adb shell input keyevent BACK; sleep 1; }
-adb shell input keyevent BACK; sleep 1; down; down
-tap "$(t 'Проверить новую версию' 'Check for a new version')"; sleep 8; shot updates
+adb shell input keyevent BACK; sleep 1; reach "$(t 'Проверить новую версию' 'Check for a new version')"; sleep 8; shot updates
 adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
 ok "looks for a new version" 'adb shell cat /sdcard/u.xml | grep -qE "самая новая версия|Есть новая версия|newest version|There is a new version"'
-tap "$(t 'О приложении' About)"; sleep 2; shot about
+reach "$(t 'О приложении' About)"; sleep 2; shot about
 adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
 ok "the About page names the developer" 'adb shell cat /sdcard/u.xml | grep -q the_martin'
 tap "$(t 'Поддержать через CloudTips' 'Support through CloudTips')"; sleep 4
@@ -266,8 +270,7 @@ adb install -r "$APK" >/dev/null
 ok "comes back after an update of the app" 'wait_for ON 60'
 # --- an account as a file
 adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 3
-tap "$(t Настройки Settings)"; sleep 2; down; down
-tap "$(t 'Поделиться аккаунтом' 'Share an account')"; sleep 2; shot share
+tap "$(t Настройки Settings)"; sleep 2; reach "$(t 'Поделиться аккаунтом' 'Share an account')"; sleep 2; shot share
 tap "$(t 'Создать и отправить' 'Create and send')"
 for i in $(seq 1 20); do log | grep -q "Account to share: created" && break; sleep 1; done; sleep 3; shot share-send
 ok "makes an account to share" 'log | grep -q "Account to share: created"'
@@ -321,7 +324,7 @@ fi
 # Opera: hidden until the settings show it, then a way of its own, without WARP
 adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
 ok "the Opera button is hidden" '! adb shell cat /sdcard/u.xml | grep -q "text=\"Opera\""'
-tap "$(t Настройки Settings)"; sleep 2; down; tap "$(t 'Режим Opera' 'Opera mode')"; sleep 1; shot opera-setting
+tap "$(t Настройки Settings)"; sleep 2; reach "$(t 'Режим Opera' 'Opera mode')"; sleep 1; shot opera-setting
 adb shell input keyevent BACK; sleep 2
 go_out Opera
 ok "Opera connects without WARP" 'wait_for ON 150 && [ "$(chosen)" = OPERA ]'; sleep 8; shot on-opera
@@ -340,7 +343,7 @@ if [ $ROOT = 1 ]; then
   ok "WARP after Opera" 'wait_for ON 60 && [ "$(chosen)" = CLOUDFLARE ]'
   go_out Opera; wait_for ON 150
 fi
-tap "$(t Настройки Settings)"; sleep 2; down; tap "$(t 'Режим Opera' 'Opera mode')"; sleep 2; adb shell input keyevent BACK; sleep 1
+tap "$(t Настройки Settings)"; sleep 2; reach "$(t 'Режим Opera' 'Opera mode')"; sleep 2; adb shell input keyevent BACK; sleep 1
 ok "hiding Opera moves to WARP inside WARP" 'wait_for ON 120 && [ "$(chosen)" = WARP ]'; shot opera-hidden
 go_out WARP
 # the exit may come back in the very second of the tap: then the button is gone, and the switch is there
@@ -361,8 +364,8 @@ print(max(((int(r["tag_name"][5:]), r["name"]) for r in json.load(sys.stdin) if 
   adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 3
   [ "$(state)" = ON ] || adb shell input tap $LOGO
   ok "the old build connects" 'wait_for ON 90'
-  tap "$(t Настройки Settings)"; sleep 2; down; down; down
-  tap "$(t 'Проверить новую версию' 'Check for a new version')"; sleep 12
+  tap "$(t Настройки Settings)"; sleep 2
+  reach "$(t 'Проверить новую версию' 'Check for a new version')"; sleep 12
   adb shell input keyevent BACK; sleep 2; shot update-main
   NAME="$(look | grep -oE 'text="(Вышла версия [^"]*|Version [^"]* is out)"' | head -1 | cut -d'"' -f2)"
   ok "the main screen tells about it: $NAME" '[ -n "$NAME" ]'

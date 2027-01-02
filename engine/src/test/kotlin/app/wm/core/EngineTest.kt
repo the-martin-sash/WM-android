@@ -254,7 +254,8 @@ class EngineTest {
     @Test fun silenceIsAStall() {
         // a proxy that gives a short answer and then nothing: as some of Opera's servers do
         ServerSocket(0).use { srv ->
-            Thread { try { while (true) srv.accept() } catch (_: Exception) {} }.apply { isDaemon = true }.start()
+            val held = java.util.Collections.synchronizedList(ArrayList<java.net.Socket>()) // one that is thrown away gets closed
+            Thread { try { while (true) held += srv.accept() } catch (_: Exception) {} }.apply { isDaemon = true }.start()
             val silent = Dialer { _, _, t -> Dialers.connect("127.0.0.1", srv.localPort, t) }
             assertTrue(Http.stalls("x.example", "/", silent, 1_000, 8_000))
         }
