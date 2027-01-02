@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.net.Network
 import android.net.VpnService
 import android.os.Build
 import android.os.Handler
@@ -131,10 +132,10 @@ class WmService : VpnService() {
 
         /** The server the apps' traffic goes to; its login stays while the tunnel is renewed. */
         private var socks = Net.newSocks()
-        /** The way out of this round. With anything but Cloudflare the tunnel has a server of its own, and the exit runs inside it. */
+        /** The way out of this round. With WARP inside WARP the tunnel has a server of its own, and the exit runs inside it. */
         private var kind = Exit.CLOUDFLARE
         private var linkSocks = Net.newSocks()
-        private val entry get() = if (kind == Exit.CLOUDFLARE) socks else linkSocks
+        private val entry get() = if (kind != Exit.WARP) socks else linkSocks
         /** The way out Android's interface was opened for. */
         private var tunKind = Exit.CLOUDFLARE
         /** Android's VPN interface; it and hev are touched only under [tunLock]. */
@@ -149,6 +150,10 @@ class WmService : VpnService() {
         private var tunnel: Tunnel? = null
         @Volatile private var everOn = false
         private var failed = false
+        /** The mobile connection on which the way that worked before is silent; null = nothing of the kind. */
+        @Volatile private var stuckOn: Network? = null
+        /** The way that worked here the last time. */
+        private var expected: Way? = null
         private var classicInstead = false
         private var lastScan = 0L
         private var lastNet = ""
@@ -185,6 +190,7 @@ class WmService : VpnService() {
         fun restart(scan: Boolean) {
             synchronized(this) { scanAsked = scanAsked || scan }
             failed = false
+            stuckOn = null
             classicInstead = false
             round.cancel()
         }
@@ -217,10 +223,13 @@ class WmService : VpnService() {
 
         private fun showBusy(first: UiState) = show(
             when {
-                everOn -> UiState(Stage.AGAIN, cellular = base?.cellular == true, hint = failed)
+                everOn -> UiState(Stage.AGAIN, cellular = base?.cellular == true, hint = failed, stuck = stuckOn != null, opera = kind == Exit.OPERA)
                 // a whole round has failed: go on trying without flicker
+                failed && kind == Exit.OPERA -> UiState(Stage.FAIL, opera = true)
                 failed -> UiState(Stage.FAIL, cellular = base?.cellular == true, manual = store.plan().manual,
                     noAccount = store.plan().let { if (it.masque) store.account == null && store.awg == null else store.awg == null })
+                // the advice stays while the other ways are tried
+                stuckOn != null && !first.exiting -> UiState(Stage.TRY, stuck = true, cellular = true)
                 else -> first
             }
         )
@@ -238,15 +247,20 @@ class WmService : VpnService() {
                         try {
                             val net = network()
                             base = net
+                            if (stuckOn != net.network) stuckOn = null
                             kind = store.exit
-                            val t = connect(net)
+                            val t = if (kind == Exit.OPERA) opera() else connect(net)
                             if (t == null) {
                                 if (!failed) { failed = true; fails = 1 }
+                                // mobile data off and on is worth a try here as well
+                                if (net.cellular && kind != Exit.OPERA && store.account != null) stuckOn = net.network
                                 showBusy(UiState())
                                 pause(Ladder.delayMs(fails++, SystemClock.elapsedRealtime() - lostAt))
                                 continue
                             }
                             fails = 0
+                            stuckOn = null
+                            if (net.cellular) store.mobile = net.network.networkHandle
                             val why = try { hold(t) } finally { lost() }
                             Wm.note("Link lost: $why")
                             lostAt = SystemClock.elapsedRealtime()
@@ -256,6 +270,7 @@ class WmService : VpnService() {
                             fails = 0
                             if (!end.cancelled && base != null && watch.current?.network != base?.network) {
                                 failed = false
+                                if (watch.current != null) stuckOn = null
                                 showBusy(UiState(Stage.TRY))
                                 end.sleep(1_000) // let the new network settle
                             }
@@ -282,7 +297,7 @@ class WmService : VpnService() {
                 val n = watch.current
                 if (n != null && !n.captive) return n
                 // the first answer about the network takes a moment
-                if (waited++ == 3) show(UiState(if (n == null) Stage.NONET else Stage.WIFI))
+                if (waited++ == 3) show(if (n == null) UiState(Stage.NONET, hint = stuckOn != null) else UiState(Stage.WIFI))
                 if (n == null) base = null
                 end.check()
                 Thread.sleep(200)
@@ -323,6 +338,8 @@ class WmService : VpnService() {
             val plan = store.plan(net.net6)
             val asked = synchronized(this) { scanAsked.also { scanAsked = false } }
             val remembered = if (asked) emptyList() else plan.keep(store.ways(net.key))
+            expected = remembered.firstOrNull()
+            quicker(net, plan, remembered)?.let { return it }
             // AmneziaWG worked here within the last day: not a minute of waiting for the
             // blocked ways first, they are looked at later from the working tunnel
             val awgFirst = plan.awg && (remembered.firstOrNull()?.awg == true || !plan.masque)
@@ -336,20 +353,58 @@ class WmService : VpnService() {
             return if (known.isNotEmpty() && mayScan(net, plan, false)) masque(net, plan, false, emptyList(), scanLate = false) else null
         }
 
+        /**
+         * The slower ways are remembered for a day. When mobile data has been
+         * off and on since, what was stuck may be free again: one look at the
+         * HTTP/3 way that worked here, before them.
+         */
+        private fun quicker(net: NetInfo, plan: Plan, remembered: List<Way>): Tunnel? {
+            val slow = remembered.firstOrNull() ?: return null
+            if (!net.cellular || !slow.http2 && !slow.awg || store.mobile == net.network.networkHandle) return null
+            val way = plan.keep(listOfNotNull(store.lastH3(net.key))).firstOrNull() ?: return null
+            val account = store.account ?: return null
+            Wm.note("Mobile data is new since the last time: HTTP/3 first")
+            showBusy(UiState(Stage.TRY, known = true))
+            return open(way) { Tunnel.open(env, account, way, store.postQuantum && !classicInstead, 7_000, round, entry) }?.also {
+                store.remember(net.key, listOf(way) + remembered.filter { w -> w != way })
+            }
+        }
+
+        /** Everything through Opera's servers, straight from the phone: for the time when WARP is blocked. */
+        private fun opera(): Tunnel? {
+            synchronized(this) { scanAsked = false }
+            showBusy(UiState(Stage.TRY, opera = true))
+            return try {
+                if (!free(socks)) newSocks()
+                val (t, road) = Opera.open(env, store.operaRoad, round, socks)
+                store.operaRoad = road
+                t
+            } catch (e: Cancelled) {
+                throw e
+            } catch (e: Exception) {
+                round.check()
+                Wm.note("Opera: ${e.message}")
+                null
+            }
+        }
+
         // one address set by hand needs no scan: its few ways are simply tried
         private fun mayScan(net: NetInfo, plan: Plan, asked: Boolean) = plan.fixed == null &&
             (asked || lastScan == 0L || lastNet != net.key || SystemClock.elapsedRealtime() - lastScan > 10 * 60_000)
 
         private fun open(way: Way, start: () -> Pair<Tunnel, Long>): Tunnel? = try {
-            if (!free(entry)) { if (kind == Exit.CLOUDFLARE) newSocks() else linkSocks = Net.newSocks() }
+            if (!free(entry)) { if (kind != Exit.WARP) newSocks() else linkSocks = Net.newSocks() }
             val (t, ms) = start()
             Wm.note("Connected: ${way.label}, $ms ms")
             t
         } catch (e: Cancelled) {
             throw e
         } catch (e: Exception) {
-            if ((e as? CoreFailed)?.rejected == true) rejected++
+            val refused = (e as? CoreFailed)?.rejected == true
+            if (refused) rejected++
             Wm.note("${way.label}: ${e.message}")
+            // it did work here; the operator's side may be stuck, and mobile data off and on helps
+            if (!refused && way == expected) base?.let { if (it.cellular) stuckOn = it.network }
             null
         }
 
@@ -380,7 +435,7 @@ class WmService : VpnService() {
             rejected = 0
             fun climb(steps: List<Ladder.Step>, account: Account = main): Tunnel? {
                 for ((i, s) in steps.withIndex()) {
-                    showBusy(UiState(Stage.TRY, attempt = i + 1))
+                    showBusy(UiState(Stage.TRY, attempt = i + 1, known = i == 0 && s.way == expected))
                     open(s.way) { Tunnel.open(env, account, s.way, pq, s.timeoutMs, round, entry) }?.let {
                         store.remember(net.key, listOf(s.way) + ways.filter { w -> w != s.way })
                         return it
@@ -443,13 +498,13 @@ class WmService : VpnService() {
             synchronized(tunLock) { tun?.let { hev(it) } }
         }
 
-        private fun hev(tun: ParcelFileDescriptor) = Hev.start(tun, socks, MTU, names = tunKind.opera != null)
+        private fun hev(tun: ParcelFileDescriptor) = Hev.start(tun, socks, MTU, names = tunKind == Exit.OPERA)
 
         /** Keeps the tunnel, and the exit inside it if one is chosen; returns why the tunnel has to be renewed. */
         private fun hold(t: Tunnel): String {
             tunnel = t
-            if (kind == Exit.CLOUDFLARE) return watch(t, t)
             home = null
+            if (kind != Exit.WARP) return watch(t, t)
             while (true) {
                 val x = exit(t) ?: return "no answer through the tunnel (${t.lastError})"
                 val why = try { watch(t, x) } finally {
@@ -484,7 +539,6 @@ class WmService : VpnService() {
 
         private fun openExit(t: Tunnel): Tunnel {
             home = home ?: t.place()
-            kind.opera?.let { return Tunnel.openOpera(env, it, t, round, socks).first }
             val ready = Nat64.alive(t, Nat64.order(store.gateway, home?.country))
             round.check()
             Wm.note("WARP inside WARP: we are at $home, gateways: ${ready.joinToString { it.country }.ifEmpty { "none" }}")
@@ -531,7 +585,7 @@ class WmService : VpnService() {
          */
         private fun lookAtCountry(x: Tunnel) {
             val cancel = round
-            val exit = kind != Exit.CLOUDFLARE
+            val exit = kind == Exit.WARP
             Thread({
                 val watch = CountryWatch(home?.country)
                 var shown: String? = null
@@ -746,7 +800,7 @@ class WmService : VpnService() {
                 .addAddress(Hev.ADDRESS, 32).addRoute("0.0.0.0", 0)
             tunKind = kind
             // names for Opera are taken down at the first address only, see Hev
-            (if (kind.opera != null) Account.DNS.take(1) else Account.DNS).forEach { b.addDnsServer(it) }
+            (if (kind == Exit.OPERA) Account.DNS.take(1) else Account.DNS).forEach { b.addDnsServer(it) }
             ipv6Applied = store.ipv6
             // The public address of our WARP device: with a private one (fd00::) the
             // apps would take IPv4 wherever there is a choice. Without any address

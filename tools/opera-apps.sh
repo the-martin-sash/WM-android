@@ -63,7 +63,8 @@ adb shell pm list packages | grep -E "youtube|chrome|telegram"
 adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 6
 tap "Connect|Подключиться"; on 240 || exit 1; sleep 3
 apps warp
-tap Opera; sleep 3; on 120; sleep 3
+tap "Settings|Настройки"; sleep 2; adb shell input swipe 500 1600 500 500 400; sleep 2; tap "Opera mode|Режим Opera"; sleep 1
+adb shell input keyevent BACK; sleep 2; tap Opera; sleep 3; on 150; sleep 3
 apps opera
 log | tail -40
 exit 0

@@ -184,6 +184,24 @@ if [ $ROOT = 1 ] && [ "$API" -ge 30 ]; then
   ok "traffic after the return" 'trace | grep -q "warp=on"'
   adb shell input tap $LOGO; sleep 3
 fi
+# --- mobile data that lets nothing through: the advice comes at once, and HTTP/3 is first after data off and on
+if [ $ROOT = 1 ] && [ "$API" -ge 30 ]; then
+  screen() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml; }
+  adb shell svc wifi disable; sleep 6
+  adb shell input tap $LOGO; ok "connects on mobile data" 'wait_for ON 200'; adb shell input tap $LOGO; sleep 3
+  block -I
+  adb shell input tap $LOGO; sleep 3; shot mobile-known; sleep 13; shot mobile-stuck
+  # the logo moves, and a dump needs a screen that stands still: the button is where the picture shows it
+  say "on the screen: $(state)"
+  ok "AmneziaWG on stuck mobile data" 'wait_for ON 240'
+  log | grep -E "HTTP/|AmneziaWG|Mobile" | tail -12
+  adb shell svc data disable; ok "sees that mobile data is off" 'wait_for NONET 30'; sleep 1; shot mobile-off
+  block -D; adb shell svc data enable
+  ok "connects when it is on again" 'wait_for ON 90'
+  ok "over HTTP/3 at once" 'log | grep "Connected:" | tail -1 | grep -q "HTTP/3" && log | grep "Mobile data is new" >/dev/null'
+  log | tail -8
+  adb shell input tap $LOGO; sleep 3; adb shell svc wifi enable; sleep 8
+fi
 # --- the scanner by hand
 tap_first() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml > /tmp/u.xml
   name="$(grep -oE 'text="[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:[0-9]+"' /tmp/u.xml | head -1 | cut -d'"' -f2)"; [ -n "$name" ] && tap "$name"; }
@@ -300,26 +318,31 @@ if [ $ROOT = 1 ]; then
   ok "a killed exit comes back" 'wait_for ON 90'; sleep 2
   ok "still abroad" '[ "$(where)" = "$W" ]'
 fi
-go_out Opera; wait_for ON 100 || { go_out "$(t 'WARP в квадрате' 'WARP squared')"; }
-ok "Opera inside WARP connects" '[ "$(state)" = ON ]'; sleep 8; shot on-opera
+# Opera: hidden until the settings show it, then a way of its own, without WARP
+adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
+ok "the Opera button is hidden" '! adb shell cat /sdcard/u.xml | grep -q "text=\"Opera\""'
+tap "$(t Настройки Settings)"; sleep 2; down; tap "$(t 'Режим Opera' 'Opera mode')"; sleep 1; shot opera-setting
+adb shell input keyevent BACK; sleep 2
+go_out Opera
+ok "Opera connects without WARP" 'wait_for ON 150 && [ "$(chosen)" = OPERA ]'; sleep 8; shot on-opera
+ok "no WARP under it" '[ "$(core)" = 0 ]'
 # Opera's free servers refuse a connection now and then
 for i in 1 2 3; do O="$(trace "" 8)"; echo "$O" | grep -q "^ip=" && break; sleep 3; done; echo "$O" | grep -E "^(HTTP|ip|loc|warp)|nc:"
 ok "names and traffic go through Opera" 'echo "$O" | grep -q "^ip=77\.111\."'
 [ "$API" -ge 30 ] && ok "UDP does not leave past Opera" '[ "$(udp)" -lt 13 ]'
-adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
-tap "$(adb shell cat /sdcard/u.xml | grep -oE 'text="(Европа|Europe)\. [^"]*"' | head -1 | cut -d'"' -f2)"; sleep 2; shot opera-region
-tap "$(t Америка America)"; sleep 2
-ok "Opera moves to America" 'wait_for ON 100 && sleep 3 && [ "$(where)" = US ]'
 if [ $ROOT = 1 ]; then
   LIB="$(adb shell pm path $P | tr -d '\r' | sed -n 's/^package:\(.*\)\/base.apk$/\1/p' | head -1)/lib/x86_64/libopera.so"
   adb shell su 0 chmod 000 "$LIB"; adb shell 'su 0 kill -9 $(pidof libopera.so)'
-  ok "tells that the exit is gone" 'wait_for NOEXIT 60'; sleep 2; shot noexit
+  ok "tells that Opera is gone" 'wait_for AGAIN 60'; sleep 4; shot opera-gone
   ok "nothing goes around it meanwhile" '! trace | grep -q "^ip="'
-  adb shell su 0 chmod 755 "$LIB"
   tap "$(t 'Вернуться на WARP' 'Go back to WARP')"; sleep 2
-else
-  go_out WARP
+  adb shell su 0 chmod 755 "$LIB"
+  ok "WARP after Opera" 'wait_for ON 60 && [ "$(chosen)" = CLOUDFLARE ]'
+  go_out Opera; wait_for ON 150
 fi
+tap "$(t Настройки Settings)"; sleep 2; down; tap "$(t 'Режим Opera' 'Opera mode')"; sleep 2; adb shell input keyevent BACK; sleep 1
+ok "hiding Opera moves to WARP inside WARP" 'wait_for ON 120 && [ "$(chosen)" = WARP ]'; shot opera-hidden
+go_out WARP
 # the exit may come back in the very second of the tap: then the button is gone, and the switch is there
 wait_for ON 60; [ "$(chosen)" = CLOUDFLARE ] || go_out WARP
 ok "back to Cloudflare" 'wait_for ON 60 && [ "$(chosen)" = CLOUDFLARE ]'; sleep 2

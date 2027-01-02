@@ -215,16 +215,13 @@
     <string name="exit_seen">Сайты видят: %1$s</string>
     <string name="exit_cf_note">Самый быстрый, адрес вашей страны</string>
     <string name="exit_warp_note">Другая страна, звонки работают</string>
-    <string name="exit_opera_note">%1$s, без звонков и игр</string>
+    <string name="exit_opera_note">Европа, без звонков и игр</string>
     <string name="exit_eu">Европа</string>
-    <string name="exit_am">Америка</string>
-    <string name="exit_region">Где выходит Opera</string>
-    <string name="exit_region_text">Звонки и игры через Opera могут не работать</string>
     <string name="noexit_cloudflare">Вернуться на WARP</string>
     <string name="donate_short">Поддержать</string>
     <string name="donate">Поддержать через CloudTips</string>
     <string name="donate_text">WM бесплатный и без рекламы. Если он вам помогает, можно поддержать разработчика.</string>
-    <string name="about_exits">WARP² открывает второй туннель через бесплатные публичные шлюзы за границей, они видят только зашифрованные пакеты. Режим Opera работает через её бесплатные серверы.</string>
+    <string name="about_exits">WARP² открывает второй туннель через бесплатные публичные шлюзы за границей, они видят только зашифрованные пакеты. Режим Opera работает без WARP, через её бесплатные серверы: Opera видит ваш адрес, сайты – нет.</string>
     <string name="exit_warp_spoken">WARP в квадрате</string>
     <string name="set_share">Поделиться аккаунтом</string>
     <string name="set_share_note">Файл для другого человека или телефона</string>
@@ -247,4 +244,15 @@
     <string name="take_text_first">WM будет подключаться с аккаунтом из файла.</string>
     <string name="take_yes">Загрузить</string>
     <string name="import_same">Этот аккаунт уже используется</string>
+    <string name="try_known">Пробую путь, который сработал в прошлый раз</string>
+    <string name="try_stuck">Раньше здесь подключалось, а сейчас мобильная сеть не отвечает</string>
+    <string name="try_opera">Открываю путь через Opera</string>
+    <string name="stuck_hint">Выключите мобильные данные и включите снова. Я пока пробую другие пути.</string>
+    <string name="again_stuck">Мобильная сеть не отвечает.</string>
+    <string name="nonet_back">Теперь включите мобильные данные обратно, и я сразу подключусь</string>
+    <string name="fail_opera">Серверы Opera не отвечают в этой сети</string>
+    <string name="fail_opera_hint">Я продолжаю пробовать. Ещё можно вернуться на WARP.</string>
+    <string name="set_more">Дополнительно</string>
+    <string name="set_opera">Режим Opera</string>
+    <string name="set_opera_note">Запасной путь, если WARP заблокирован. Без звонков и игр</string>
 </resources>

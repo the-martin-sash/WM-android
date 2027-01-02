@@ -120,6 +120,32 @@ object Http {
         throw IOException("too many redirects")
     }
 
+    /** Does a file of [bytes] stop on its way or take longer than [maxMs]? A site that refuses to give it says nothing about the road. */
+    fun stalls(host: String, path: String, dialer: Dialer, bytes: Int, maxMs: Long): Boolean {
+        val start = System.nanoTime()
+        var begun = false
+        return try {
+            open(host, dialer, 5_000) { out, inp ->
+                out.write("GET $path HTTP/1.1\r\nHost: $host\r\nUser-Agent: Mozilla/5.0\r\nConnection: close\r\n\r\n".toByteArray())
+                out.flush()
+                val a = readHead(inp)
+                if (a.code != 200) return@open false
+                begun = true
+                val buf = ByteArray(16 * 1024)
+                var total = 0
+                while (total < bytes && System.nanoTime() - start < maxMs * 1_000_000) {
+                    val n = a.stream.read(buf)
+                    if (n < 0) break
+                    total += n
+                }
+                total < bytes
+            }
+        } catch (_: Exception) {
+            // silence, whatever it is called here; a quick no (an old phone does not know the certificate, say) is the site's
+            begun || System.nanoTime() - start > 4_500_000_000
+        }
+    }
+
     /** Download up to [maxMs]; bytes per second, 0 when it failed. */
     fun speed(host: String, path: String, dialer: Dialer, maxMs: Long): Long = try {
         open(host, dialer, 5_000) { out, inp ->

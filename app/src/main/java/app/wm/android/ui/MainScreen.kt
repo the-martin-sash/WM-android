@@ -50,7 +50,7 @@ private const val TERMS = "https://www.cloudflare.com/application/terms/"
 fun MainScreen(
     s: UiState, firstRun: Boolean, apps: String, pause: Boolean, update: String?, onUpdate: () -> Unit,
     onPress: () -> Unit, onSettings: () -> Unit, onImport: () -> Unit, onApps: () -> Unit, onPause: (Boolean) -> Unit, onAuto: () -> Unit,
-    exit: Exit, onExit: (Exit) -> Unit, onDonate: () -> Unit
+    exit: Exit, opera: Boolean, onExit: (Exit) -> Unit, onDonate: () -> Unit
 ) {
     val on = s.stage == Stage.ON
     val back by animateColorAsState(
@@ -99,7 +99,7 @@ fun MainScreen(
             ) {
                 Below(s, ink, firstRun, onImport, onAuto) { onExit(Exit.CLOUDFLARE) }
                 // not before the first connection: that one needs no choice
-                if (s.stage == Stage.ON || s.stage == Stage.OFF && !firstRun) ExitSwitch(exit, s.country, ink, back, onExit)
+                if (s.stage == Stage.ON || s.stage == Stage.OFF && (!firstRun || opera)) ExitSwitch(exit, opera, s.country, ink, back, onExit)
             }
             Column(Modifier.padding(horizontal = 28.dp).padding(top = 8.dp, bottom = 12.dp)) {
                 Link(stringResource(R.string.apps), apps, ink, onApps)
@@ -134,23 +134,30 @@ private fun RowScope.TwoLines(title: String, note: String, ink: Color) = Column(
     Text(note, color = ink, style = Small)
 }
 
+/** AGAIN on mobile data that lets nothing through. */
+private val UiState.mobileHint get() = (hint || stuck) && cellular && !opera
+
 @Composable
 private fun words(s: UiState): Pair<String, String> = when (s.stage) {
     Stage.OFF -> stringResource(R.string.off) to stringResource(if (s.revoked) R.string.off_revoked else R.string.off_text)
     Stage.SCAN -> stringResource(R.string.scan) to stringResource(R.string.scan_text, s.done, s.total, s.working)
-    Stage.TRY -> stringResource(R.string.trying) to if (s.exiting) stringResource(R.string.try_exit) else when (s.attempt) {
+    Stage.TRY -> stringResource(R.string.trying) to if (s.exiting) stringResource(R.string.try_exit)
+        else if (s.opera) stringResource(R.string.try_opera)
+        else if (s.stuck) stringResource(R.string.try_stuck)
+        else if (s.known) stringResource(R.string.try_known) else when (s.attempt) {
         0 -> stringResource(R.string.try_account)
         1 -> stringResource(if (s.awg) R.string.try_awg else R.string.try_first)
         2 -> stringResource(R.string.try_second)
         else -> stringResource(R.string.try_next, s.attempt)
     }
     Stage.ON -> stringResource(R.string.on) to stringResource(when { s.awg -> if (s.manual) R.string.on_awg_manual else R.string.on_awg; s.classicInstead -> R.string.on_classic; else -> R.string.on_text })
-    Stage.AGAIN -> stringResource(R.string.again) to stringResource(if (s.direct) R.string.again_direct else R.string.again_paused)
+    Stage.AGAIN -> stringResource(R.string.again) to (if (s.mobileHint) stringResource(R.string.again_stuck) + " " else if (s.opera && s.hint) stringResource(R.string.fail_opera) + ". " else "") +
+        stringResource(if (s.direct) R.string.again_direct else R.string.again_paused)
     Stage.FAIL -> stringResource(R.string.fail) to stringResource(
-        when { s.noAccount -> R.string.fail_account; s.manual -> R.string.fail_manual; s.cellular -> R.string.fail_mobile; else -> R.string.fail_other }
+        when { s.opera -> R.string.fail_opera; s.noAccount -> R.string.fail_account; s.manual -> R.string.fail_manual; s.cellular -> R.string.fail_mobile; else -> R.string.fail_other }
     )
     Stage.NOEXIT -> stringResource(R.string.noexit) to stringResource(if (s.paused) R.string.noexit_paused else if (s.direct) R.string.again_direct else R.string.noexit_text)
-    Stage.NONET -> stringResource(R.string.nonet) to stringResource(R.string.nonet_text)
+    Stage.NONET -> stringResource(R.string.nonet) to stringResource(if (s.hint) R.string.nonet_back else R.string.nonet_text)
     Stage.WIFI -> stringResource(R.string.wifi) to stringResource(R.string.wifi_text)
 }
 
@@ -191,11 +198,16 @@ private fun ColumnScope.Below(s: UiState, ink: Color, firstRun: Boolean, onImpor
     fun open(i: Intent) = try { c.startActivity(i) } catch (_: Exception) {
         try { c.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) } catch (_: Exception) {}
     }
-    @Composable fun mobileHint() {
-        line(R.string.fail_mobile_hint)
-        BigButton(stringResource(R.string.open_mobile)) {
-            open(if (Build.VERSION.SDK_INT >= 29) Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY) else Intent(Settings.ACTION_DATA_ROAMING_SETTINGS))
-        }
+    @Composable fun openMobile() = BigButton(stringResource(R.string.open_mobile)) {
+        open(if (Build.VERSION.SDK_INT >= 29) Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY) else Intent(Settings.ACTION_DATA_ROAMING_SETTINGS))
+    }
+    @Composable fun mobileHint(id: Int) {
+        line(id)
+        openMobile()
+    }
+    @Composable fun operaHint() {
+        line(R.string.fail_opera_hint)
+        BigButton(stringResource(R.string.noexit_cloudflare)) { onCloudflare() }
     }
     when (s.stage) {
         Stage.OFF -> if (firstRun) {
@@ -211,12 +223,13 @@ private fun ColumnScope.Below(s: UiState, ink: Color, firstRun: Boolean, onImpor
             line(R.string.scan_note)
             BigButton(stringResource(R.string.scan_take), outlined = true, enabled = s.working > 0) { Wm.send(c, WmService.ENOUGH) }
         }
-        Stage.TRY, Stage.NONET -> line(R.string.press_cancel)
+        Stage.TRY -> if (s.stuck) mobileHint(R.string.stuck_hint) else line(R.string.press_cancel)
+        Stage.NONET -> if (s.hint) openMobile() else line(R.string.press_cancel)
         Stage.NOEXIT -> {
             line(R.string.noexit_hint)
             BigButton(stringResource(R.string.noexit_cloudflare)) { onCloudflare() }
         }
-        Stage.AGAIN -> if (s.hint && s.cellular) mobileHint() else line(R.string.press_cancel)
+        Stage.AGAIN -> if (s.mobileHint) mobileHint(R.string.stuck_hint) else if (s.opera && s.hint) operaHint() else line(R.string.press_cancel)
         Stage.ON -> {
             Timer(s.since, ink)
             line(R.string.press_off)
@@ -227,6 +240,7 @@ private fun ColumnScope.Below(s: UiState, ink: Color, firstRun: Boolean, onImpor
             open(if (s.paused) Intent(Settings.ACTION_WIFI_SETTINGS) else Intent(Intent.ACTION_VIEW, Uri.parse("http://neverssl.com/")))
         }
         Stage.FAIL -> when {
+            s.opera -> operaHint()
             s.noAccount -> {
                 line(R.string.fail_account_hint)
                 BigButton(stringResource(R.string.set_import)) { onImport() }
@@ -235,7 +249,7 @@ private fun ColumnScope.Below(s: UiState, ink: Color, firstRun: Boolean, onImpor
                 line(R.string.fail_manual_hint)
                 BigButton(stringResource(R.string.back_to_auto)) { onAuto() }
             }
-            s.cellular -> mobileHint()
+            s.cellular -> mobileHint(R.string.fail_mobile_hint)
             else -> line(R.string.fail_other_hint)
         }
     }

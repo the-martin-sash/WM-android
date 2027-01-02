@@ -133,27 +133,6 @@ fun main(args: Array<String>) {
         } catch (e: Exception) { println("        speed: ${e.message}"); 0L }
         return "${x.place()} for Cloudflare, ${ask("api.country.is", "/")} for others, $speed Mbit/s from GitHub"
     }
-    step("Telegram and YouTube through Opera") {
-        val (t, _) = Tunnel.open(env, account, ways[0], false, 12_000, cancel)
-        try {
-            println("        plain WARP: ${messengers(t, t)}")
-            for (r in listOf("EU", "AM")) try {
-                val x = Tunnel.openOpera(env, r, t, cancel).first
-                try { println("        Opera $r: ${messengers(x, t)}") } finally { x.stop() }
-            } catch (e: Exception) { println("        Opera $r: ${e.message}") }
-            // Opera from abroad: our own country's network then sees no connection to Opera's servers behind WARP
-            val other = reg.registerVia(Registrar.Road("our tunnel", WarpApi.HOST_NEW, Dialers.socks(t.socks)))
-            for (g in Nat64.alive(t, Nat64.GATEWAYS).distinctBy { it.country }.take(3)) try {
-                val q = Tunnel.openQuick(env, other, t, g, cancel)
-                try {
-                    val from = System.nanoTime()
-                    val x = Tunnel.openOpera(env, "EU", q, cancel).first
-                    try { println("        Opera EU from ${g.country}, opened in ${(System.nanoTime() - from) / 1_000_000} ms: ${seen(x)}${messengers(x, q)}") } finally { x.stop() }
-                } finally { q.stop() }
-            } catch (e: Exception) { println("        Opera EU from ${g.country}: ${e.message}") }
-        } finally { t.stop() }
-        "see above"
-    }
     step("WARP inside WARP") {
         val (t, _) = Tunnel.open(env, account, ways[0], false, 12_000, cancel)
         try {
@@ -194,16 +173,16 @@ fun main(args: Array<String>) {
             "country stays through $got"
         } finally { t.stop() }
     }
-    step("Opera inside WARP") {
-        val (t, _) = Tunnel.open(env, account, ways[0], false, 12_000, cancel)
+    step("Opera without WARP") {
+        val from = System.nanoTime()
+        val (x, road) = Opera.open(env, null, cancel)
+        val (t, _) = Tunnel.open(env, account, ways[0], false, 12_000, cancel) // names are looked up through it
         try {
-            // free servers, one region or another may be down
-            val got = listOf("EU", "AM").filter { r ->
-                try { Tunnel.openOpera(env, r, t, cancel).first.let { x -> try { println("        $r: ${seen(x)}") } finally { x.stop() } }; true } catch (e: Exception) { println("        $r: ${e.message}"); false }
-            }
-            check(got.isNotEmpty()) { "no region works" }
-            got.joinToString()
-        } finally { t.stop() }
+            println("        $road, opened in ${(System.nanoTime() - from) / 1_000_000} ms: ${seen(x)}${messengers(x, t)}")
+            check(!x.carriesIpv6())
+            check(!Http.stalls(Scanner.SPEED_HOST, "/__down?bytes=100000", Dialers.socks(x.socks), 100_000, 10_000)) { "a file does not come through" }
+        } finally { x.stop(); t.stop() }
+        Opera.open(env, road, cancel).let { (y, again) -> y.stop(); "the next time: $again" }
     }
     step("HTTP/2 on other addresses") {
         val f = Scanner(env, account, false, cancel).check(ScanPlan.byHand(Protocol.H2, listOf(443), listOf("ozon.ru"), ""))

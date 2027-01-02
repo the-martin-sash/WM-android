@@ -251,6 +251,17 @@ class EngineTest {
         assertEquals("abcdefg", String(s.readBytes()))
     }
 
+    @Test fun silenceIsAStall() {
+        // a proxy that gives a short answer and then nothing: as some of Opera's servers do
+        ServerSocket(0).use { srv ->
+            Thread { try { while (true) srv.accept() } catch (_: Exception) {} }.apply { isDaemon = true }.start()
+            val silent = Dialer { _, _, t -> Dialers.connect("127.0.0.1", srv.localPort, t) }
+            assertTrue(Http.stalls("x.example", "/", silent, 1_000, 8_000))
+        }
+        // nobody there at all: says nothing about a stall
+        assertTrue(!Http.stalls("x.example", "/", Dialer { _, _, _ -> throw java.net.ConnectException("refused") }, 1_000, 1_000))
+    }
+
     @Test fun coreStartReadyAndFailure() {
         val dir = java.nio.file.Files.createTempDirectory("wm").toFile()
         fun script(name: String, text: String) = java.io.File(dir, name).apply { writeText("#!/bin/sh\n$text\n"); setExecutable(true) }

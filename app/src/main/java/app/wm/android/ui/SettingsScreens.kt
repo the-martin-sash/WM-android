@@ -173,7 +173,7 @@ fun LicenseScreen(store: Store, back: () -> Unit, reconnect: () -> Unit, remove:
 }
 
 @Composable
-fun SettingsScreen(store: Store, found: Update?, openUpdate: () -> Unit, account: Boolean, spare: Boolean, go: (Screen) -> Unit, scan: () -> Unit, newAccount: () -> Unit, import: () -> Unit) {
+fun SettingsScreen(store: Store, found: Update?, openUpdate: () -> Unit, account: Boolean, spare: Boolean, go: (Screen) -> Unit, scan: () -> Unit, newAccount: () -> Unit, import: () -> Unit, opera: Boolean, onOpera: (Boolean) -> Unit) {
     val c = LocalContext.current
     var ask by rememberSaveable { mutableStateOf(false) }
     Page(stringResource(R.string.settings), { go(Screen.MAIN) }) {
@@ -199,6 +199,8 @@ fun SettingsScreen(store: Store, found: Update?, openUpdate: () -> Unit, account
         store.lastWay?.let { w ->
             Text(stringResource(R.string.set_way, "${w.transport}, ${w.endpoint}"), Modifier.padding(top = 12.dp), Quiet, style = Small)
         }
+        Head(R.string.set_more)
+        Toggle(stringResource(R.string.set_opera), stringResource(R.string.set_opera_note), opera, onOpera)
         Head(R.string.set_account)
         Item(stringResource(R.string.set_license), value = stringResource(if (store.license == null) R.string.license_none else R.string.license_is)) { go(Screen.LICENSE) }
         Item(stringResource(R.string.set_new_account), stringResource(when { !account -> R.string.set_no_account; spare -> R.string.set_have_both; else -> R.string.set_have_account })) { ask = true }

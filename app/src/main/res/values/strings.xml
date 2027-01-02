@@ -216,16 +216,13 @@
     <string name="exit_seen">Sites see: %1$s</string>
     <string name="exit_cf_note">The quickest, an address of your country</string>
     <string name="exit_warp_note">Another country, calls work</string>
-    <string name="exit_opera_note">%1$s, without calls and games</string>
+    <string name="exit_opera_note">Europe, without calls and games</string>
     <string name="exit_eu">Europe</string>
-    <string name="exit_am">America</string>
-    <string name="exit_region">Where Opera comes out</string>
-    <string name="exit_region_text">Calls and games may not work through Opera</string>
     <string name="noexit_cloudflare">Go back to WARP</string>
     <string name="donate_short">Support</string>
     <string name="donate">Support through CloudTips</string>
     <string name="donate_text">WM is free and has no ads. If it helps you, you can support the developer.</string>
-    <string name="about_exits">WARP² opens a second tunnel through free public gateways abroad, which see only encrypted packets. The Opera mode uses its free servers.</string>
+    <string name="about_exits">WARP² opens a second tunnel through free public gateways abroad, which see only encrypted packets. The Opera mode works without WARP, through its free servers: Opera sees your address, sites do not.</string>
     <string name="exit_warp_spoken">WARP squared</string>
     <string name="set_share">Share an account</string>
     <string name="set_share_note">A file for another person or phone</string>
@@ -248,4 +245,15 @@
     <string name="take_text_first">WM will connect with the account from the file.</string>
     <string name="take_yes">Load</string>
     <string name="import_same">This account is in use already</string>
+    <string name="try_known">Trying the way that worked the last time</string>
+    <string name="try_stuck">It used to connect here, now the mobile network does not answer</string>
+    <string name="try_opera">Opening the way through Opera</string>
+    <string name="stuck_hint">Turn mobile data off and on again. I try the other ways meanwhile.</string>
+    <string name="again_stuck">The mobile network does not answer.</string>
+    <string name="nonet_back">Now turn mobile data on again, and I will connect at once</string>
+    <string name="fail_opera">Opera\'s servers do not answer on this network</string>
+    <string name="fail_opera_hint">I keep trying. You can also go back to WARP.</string>
+    <string name="set_more">More</string>
+    <string name="set_opera">Opera mode</string>
+    <string name="set_opera_note">A spare way for when WARP is blocked. Without calls and games</string>
 </resources>

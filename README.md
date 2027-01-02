@@ -10,10 +10,10 @@ Android-приложение «одна кнопка» для Cloudflare WARP п
 
 - **Регистрация.** Бесплатный аккаунт WARP создаётся на телефоне: через `api.devices.cloudflare.com` по известным адресам, через `api.cloudflareclient.com`, с разрезанным первым пакетом, через Opera Proxy. Ещё аккаунт можно загрузить из файла WM, usque или Trames и поделиться им: создать новый для другого человека или отправить копию своего.
 - **Первое сканирование.** 4 адреса × порты 443 и 8443 × `ozon.ru` и `wb.ru`, каждая проверка – настоящий туннель. Если HTTP/3 не проходит, пробует HTTP/2, потом имя Cloudflare. Из трёх самых быстрых выбирает лучший по скорости.
-- **Подключение.** Для каждой сети (Wi-Fi или мобильный оператор) помнит, что сработало. VPN включается только после проверки туннеля.
+- **Подключение.** Для каждой сети (Wi-Fi или мобильный оператор) помнит, что сработало, и начинает с этого. Если на мобильной сети прежний путь молчит, WM сразу советует выключить и включить мобильные данные, а после этого первым пробует HTTP/3. VPN включается только после проверки туннеля.
 - **Запасной аккаунт.** Создаётся через туннель после первого подключения. WM переходит на него, если основной перестал работать.
 - **Приложения.** Все через туннель, все кроме выбранных или только выбранные. Смена не рвёт туннель.
-- **Выход в интернет.** Обычный WARP даёт адрес страны, из которой вы подключились. WARP² (WARP внутри WARP) открывает второй туннель изнутри первого через публичный шлюз NAT64 за границей ([nat64.xyz](https://nat64.xyz)), и адрес становится оттуда; шлюз видит только зашифрованные пакеты. Сначала WM пробует быстрый выход: через шлюз делается только подключение по HTTP/3, а потом то же соединение переходит на ваш канал, и трафик идёт без крюка. Если перевести соединение не вышло, весь трафик идёт через шлюз. Обе идеи взяты из [Aether](https://github.com/CluvexStudio/Aether). Второй вариант – бесплатные серверы Opera внутри WARP: только TCP, без звонков.
+- **Выход в интернет.** Обычный WARP даёт адрес страны, из которой вы подключились. WARP² (WARP внутри WARP) открывает второй туннель изнутри первого через публичный шлюз NAT64 за границей ([nat64.xyz](https://nat64.xyz)), и адрес становится оттуда; шлюз видит только зашифрованные пакеты. Сначала WM пробует быстрый выход: через шлюз делается только подключение по HTTP/3, а потом то же соединение переходит на ваш канал, и трафик идёт без крюка. Если перевести соединение не вышло, весь трафик идёт через шлюз. Обе идеи взяты из [Aether](https://github.com/CluvexStudio/Aether). Запасной вариант на случай, если заблокируют сам WARP, – бесплатные серверы Opera, без WARP: только TCP, без звонков, Opera видит ваш адрес. Кнопка включается в настройках, «Дополнительно» → «Режим Opera».
 - **Торренты.** Программы, которые открывают magnet-ссылки, WM пускает мимо туннеля, и они показывают ваш настоящий IP. Выключается в «Приложениях», целиком или для отдельной программы.
 - **Обновление.** Раз в день WM ищет новую версию на GitHub. Скачивает и ставит её только после вашего согласия, проверив SHA-256, ключ подписи и номер версии.
 - **Плитка и уведомление.** Включить и выключить WM можно из быстрых настроек.
@@ -35,7 +35,7 @@ Android-приложение «одна кнопка» для Cloudflare WARP п
 
 ## In English
 
-WM is an unofficial one-button Android client for Cloudflare WARP over MASQUE. It registers a free account, finds a working address, port and SNI with real tunnels, and says "Connected" only after a real request went through. It can also leave through another country (WARP inside WARP, or Opera). Stable versions and test builds (marked "Pre-release") are in [Releases](https://github.com/the-martin-sash/WM-android/releases).
+WM is an unofficial one-button Android client for Cloudflare WARP over MASQUE. It registers a free account, finds a working address, port and SNI with real tunnels, and says "Connected" only after a real request went through. It can also leave through another country (WARP inside WARP), or go through Opera when WARP is blocked. Stable versions and test builds (marked "Pre-release") are in [Releases](https://github.com/the-martin-sash/WM-android/releases).
 
 ## Поддержать
 

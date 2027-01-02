@@ -30,8 +30,14 @@ data class UiState(
     val classicInstead: Boolean = false,
     /** FAIL, AGAIN: the phone is on mobile data. */
     val cellular: Boolean = false,
-    /** AGAIN: a whole round of attempts has failed. */
+    /** AGAIN: a whole round of attempts has failed. NONET: mobile data is off because WM asked for it. */
     val hint: Boolean = false,
+    /** TRY: the way that worked here the last time is being tried. */
+    val known: Boolean = false,
+    /** TRY, AGAIN: on mobile data that way is silent; the others are being tried. */
+    val stuck: Boolean = false,
+    /** TRY, FAIL, AGAIN: through Opera, without WARP. */
+    val opera: Boolean = false,
     /** The link was there and is gone: the apps wait (paused) or go around the tunnel (direct). */
     val paused: Boolean = false,
     val direct: Boolean = false,
@@ -76,6 +82,7 @@ class App : Application() {
         super.onCreate()
         killLeftovers()
         app.wm.android.ui.AccountFile.clear(this)
+        Store(this).migrate()
         Updater.init(this)
         Wm.note("WM ${BuildConfig.VERSION_NAME}, Android ${Build.VERSION.RELEASE}, ${Build.SUPPORTED_ABIS.firstOrNull()}")
     }
