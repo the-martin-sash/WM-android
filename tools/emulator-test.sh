@@ -3,6 +3,7 @@
 # other apps, a killed core, a lost network, turning off.
 #   emulator-test.sh <apk> <folder for screenshots> [<the same as an old test build, and an app that opens magnet links>]
 set -uo pipefail
+adb() { timeout 240 "$(type -P adb)" "$@"; } # nothing may hang for good
 APK="$1"; OUT="$2"; OLD="${3:-}"; MAGNET="${4:-}"; P=app.wm.android; mkdir -p "$OUT"
 API="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
 bad=0; N=0
@@ -48,6 +49,7 @@ trace_as() { # the same as another app, by its uid (needs root)
   adb push /tmp/t.sh /data/local/tmp/t.sh >/dev/null; adb shell chmod 755 /data/local/tmp/t.sh
   adb shell su "$1" sh /data/local/tmp/t.sh 2>&1 | tr -d '\r'
 }
+fate() { echo "----- what Android did to WM"; adb logcat -b all -d | grep -E "am_kill|am_proc_died|am_crash|am_anr|ActivityManager: (Killing|Process|Force)|FATAL EXCEPTION|libc *: Fatal|lowmemorykiller" | grep -E "$P|FATAL" | tail -30 | cut -c1-250; adb logcat -d | grep -E "ActivityTaskManager|WindowManager" | grep -E "$P|HOME" | tail -12 | cut -c1-250; echo "-----"; }
 has_tun() { adb shell ip addr | grep -q "10.255.255.1"; }
 core() { adb shell ps -A 2>/dev/null | grep -c -E "libusque|libawg" || true; }
 
@@ -66,7 +68,10 @@ shot first
 # a fresh emulator is slow at first, and a dump of its screen may fail
 for i in 1 2 3 4 5 6; do
   adb shell uiautomator dump /sdcard/u.xml 2>&1 | tail -1; adb shell cat /sdcard/u.xml | grep -q "$(t Подключиться Connect)" && break
-  say "not yet: $(adb shell dumpsys window | grep -m1 mCurrentFocus)"; sleep 5
+  say "not yet: $(adb shell dumpsys window | grep -m1 mCurrentFocus)"
+  [ $i = 1 ] && fate
+  # once more by hand, as a user would
+  [ $i = 3 ] && adb shell am start -W -n $P/.MainActivity; sleep 5
 done
 tap "$(t Подключиться Connect)"; LOGO="$xy"
 [ -n "$LOGO" ] || { say "the emulator does not show WM"; exit 1; }
@@ -140,6 +145,7 @@ if [ "$API" -ge 30 ]; then
   ok "traffic goes through WARP after it" 'grep -q "warp=on" /tmp/c'
   adb shell input tap $LOGO; sleep 3
 fi
+adb shell dumpsys window | grep mCurrentFocus | grep -q "$P" || { say "WM is not on the screen"; fate; adb shell am start -W -n $P/.MainActivity; sleep 3; }
 # --- torrent clients go around the tunnel by themselves
 if [ $ROOT = 1 ] && [ "$API" -ge 30 ] && [ -n "$MAGNET" ]; then
   adb install -r "$MAGNET" >/dev/null
@@ -359,7 +365,7 @@ if [ $ROOT = 1 ]; then
   NETS="162.159.192.0/22 162.159.196.0/22 188.114.96.0/22"
   for n in $NETS; do adb shell iptables -w -I OUTPUT -d $n -j DROP; done; adb shell ip6tables -w -I OUTPUT -j DROP
   # the logo moves here, and a dump needs a screen that stands still
-  adb shell settings put global animator_duration_scale 0; sleep 1; adb shell am start -S -W -n $P/.MainActivity >/dev/null; sleep 4
+  adb shell settings put global animator_duration_scale 0; sleep 1; adb shell am force-stop $P; timeout 30 adb shell am start -n $P/.MainActivity >/dev/null; sleep 6
   adb shell input tap $LOGO; sleep 66; shot tor-offer
   ok "a minute without WARP brings the offer of Tor" '[ "$(state)" != ON ] && page | grep -qE "Попробовать через Tor|Try Tor"'
   ok "the notification has it too" 'adb shell dumpsys notification --noredact | grep -qE "попробовать через Tor|to try Tor"'
@@ -448,7 +454,7 @@ PY
   adb logcat -d > "$OUT/logcat2.txt"
   ok "no crash in the update" '! grep -A15 "FATAL EXCEPTION" "$OUT/logcat2.txt" | grep "$P"'
 fi
-echo "----- what Android did to WM"; adb logcat -b all -d | grep -E "am_kill|am_proc_died|am_crash|am_anr|ActivityManager: (Killing|Process|Force)|FATAL EXCEPTION|libc *: Fatal|lowmemorykiller" | grep -E "$P|FATAL" | tail -20 | cut -c1-250
+fate
 echo "----- WM log"; cat "$OUT/log2.txt"
 # small copies in the job log
 if python3 -c 'import PIL' 2>/dev/null || pip install -q --break-system-packages pillow; then python3 - "$OUT" <<'PY'
