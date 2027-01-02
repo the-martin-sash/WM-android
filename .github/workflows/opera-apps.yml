@@ -1,0 +1,34 @@
+# Telegram and YouTube through Opera: by hand, or when the script changes
+name: Apps through Opera
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [tools/opera-apps.sh, .github/workflows/opera-apps.yml]
+permissions:
+  contents: read
+jobs:
+  apps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          gh release download --pattern '*x86_64.apk' -O wm.apk
+          curl -fsSL -o tg.apk https://telegram.org/dl/android/apk && ls -la *.apk
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: bash tools/opera-apps.sh wm.apk tg.apk shots
+      - if: always()
+        run: |
+          sudo apt-get install -y imagemagick >/dev/null 2>&1
+          for f in shots/*.png; do echo "IMG $(basename $f .png) $(convert $f -resize 300x -quality 40 jpg:- | base64 -w0)"; done

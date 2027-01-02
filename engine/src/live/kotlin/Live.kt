@@ -141,6 +141,16 @@ fun main(args: Array<String>) {
                 val x = Tunnel.openOpera(env, r, t, cancel).first
                 try { println("        Opera $r: ${messengers(x, t)}") } finally { x.stop() }
             } catch (e: Exception) { println("        Opera $r: ${e.message}") }
+            // Opera from abroad: our own country's network then sees no connection to Opera's servers behind WARP
+            val other = reg.registerVia(Registrar.Road("our tunnel", WarpApi.HOST_NEW, Dialers.socks(t.socks)))
+            for (g in Nat64.alive(t, Nat64.GATEWAYS).distinctBy { it.country }.take(3)) try {
+                val q = Tunnel.openQuick(env, other, t, g, cancel)
+                try {
+                    val from = System.nanoTime()
+                    val x = Tunnel.openOpera(env, "EU", q, cancel).first
+                    try { println("        Opera EU from ${g.country}, opened in ${(System.nanoTime() - from) / 1_000_000} ms: ${seen(x)}${messengers(x, q)}") } finally { x.stop() }
+                } finally { q.stop() }
+            } catch (e: Exception) { println("        Opera EU from ${g.country}: ${e.message}") }
         } finally { t.stop() }
         "see above"
     }
