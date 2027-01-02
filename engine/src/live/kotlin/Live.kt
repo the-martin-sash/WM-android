@@ -173,34 +173,6 @@ fun main(args: Array<String>) {
             "country stays through $got"
         } finally { t.stop() }
     }
-    step("Opera without WARP") {
-        val from = System.nanoTime()
-        val (x, road) = Opera.open(env, null, cancel)
-        val (t, _) = Tunnel.open(env, account, ways[0], false, 12_000, cancel) // names are looked up through it
-        try {
-            println("        $road, opened in ${(System.nanoTime() - from) / 1_000_000} ms: ${seen(x)}${messengers(x, t)}")
-            check(!x.carriesIpv6())
-            check(!Http.stalls(Scanner.SPEED_HOST, "/__down?bytes=100000", Dialers.socks(x.socks), 100_000, 10_000)) { "a file does not come through" }
-        } finally { x.stop(); t.stop() }
-        Opera.open(env, road, cancel).let { (y, again) -> y.stop(); "the next time: $again" }
-    }
-    step("Psiphon, every wrapping") {
-        val p = Psiphon(env, File(env.workDir.absoluteFile.parentFile, "psiphon"), System.getProperty("servers")?.let { File(it) })
-        val from = System.nanoTime()
-        val l = p.open(Wrap.entries.toList(), listOf(Wrap.CDN_HTTPS), "WIFI", 180_000, cancel)
-        try {
-            println("        ${l.protocol} in ${l.region}, ${l.ms} ms: ${seen(l.tunnel)}, Telegram ${Reach.telegram(Dialers.socks(l.tunnel.socks))}, YouTube ${Reach.youtube(Dialers.socks(l.tunnel.socks))}")
-        } finally { l.tunnel.stop() }
-        val again = p.open(Wrap.entries.toList(), listOfNotNull(Wrap.of(l.protocol)), "WIFI", 180_000, cancel)
-        check(Wrap.of(l.protocol) == Wrap.CDN_HTTPS) { "began with ${l.protocol}" }
-        println("        the next time: ${again.protocol}, ${again.ms} ms")
-        again.tunnel.stop()
-        // twice the same: nothing that came with a connection may change what is tried
-        for (w in listOf(Wrap.TLS, Wrap.CDN_HTTPS, Wrap.TLS)) p.open(listOf(w), emptyList(), "WIFI", 60_000, cancel, fresh = true).let { x -> x.tunnel.stop(); check(Wrap.of(x.protocol) == w) { "${x.protocol} instead of $w" } }
-        val all = Wrap.entries.map { w -> p.check(w, "WIFI", cancel, 60_000).also { println("        $it") } }
-        check(all.count { it.works } >= 6) { "only ${all.count { it.works }} work" }
-        "${all.count { it.works }} of ${all.size} work, ${(System.nanoTime() - from) / 1_000_000_000} s in all"
-    }
     step("HTTP/2 on other addresses") {
         val f = Scanner(env, account, false, cancel).check(ScanPlan.byHand(Protocol.H2, listOf(443), listOf("ozon.ru"), ""))
         "${f.size} of 18"

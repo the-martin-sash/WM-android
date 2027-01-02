@@ -1,7 +1,7 @@
 package app.wm.core
 
 /** Where the traffic leaves for the internet: from WARP, from a WARP inside it abroad, or, [direct], without WARP through the servers of Opera or Psiphon. */
-enum class Exit(val direct: Boolean = false) { CLOUDFLARE, WARP, OPERA(true), PSIPHON(true) }
+enum class Exit(val direct: Boolean = false) { CLOUDFLARE, WARP, PSIPHON(true) }
 
 /**
  * WARP inside WARP. Cloudflare gives an address of the country a device
@@ -48,8 +48,16 @@ object Nat64 {
         return gateways.filter { it in ok }
     }
 
-    /** The order to try them in: [first] worked the last time; our own country is of no use while there is another one. */
-    fun order(first: String?, home: String?): List<Gateway> = GATEWAYS.sortedBy { if (it.country == home) 2 else if (it.country == first) 0 else 1 }
+    /** The countries a gateway is in, in the order WM offers them. */
+    val countries = GATEWAYS.map { it.country }.distinct()
+
+    /**
+     * The order to try them in: [want] is the country the user chose (the rest
+     * still follow it as a fallback); [first] worked the last time; our own
+     * country is of no use while there is another one.
+     */
+    fun order(first: String?, home: String?, want: String? = null): List<Gateway> =
+        GATEWAYS.sortedBy { if (it.country == want) 0 else if (it.country == home) 3 else if (it.country == first) 1 else 2 }
 
     /** Sites would see our own country although the gateway is abroad. */
     fun wrong(seen: String?, g: Gateway, home: String?) = seen != null && seen == home && seen != g.country

@@ -50,7 +50,7 @@ private const val TERMS = "https://www.cloudflare.com/application/terms/"
 fun MainScreen(
     s: UiState, firstRun: Boolean, apps: String, pause: Boolean, update: String?, onUpdate: () -> Unit,
     onPress: () -> Unit, onSettings: () -> Unit, onImport: () -> Unit, onApps: () -> Unit, onPause: (Boolean) -> Unit, onAuto: () -> Unit,
-    exit: Exit, spare: List<Exit>, onExit: (Exit) -> Unit, onDonate: () -> Unit
+    exit: Exit, spare: List<Exit>, warpCountry: String?, onWarpCountry: (String?) -> Unit, onExit: (Exit) -> Unit, onDonate: () -> Unit
 ) {
     val on = s.stage == Stage.ON
     val back by animateColorAsState(
@@ -99,7 +99,7 @@ fun MainScreen(
             ) {
                 Below(s, ink, firstRun, onImport, onAuto) { onExit(Exit.CLOUDFLARE) }
                 // not before the first connection: that one needs no choice
-                if (s.stage == Stage.ON || s.stage == Stage.OFF && (!firstRun || spare.isNotEmpty())) ExitSwitch(exit, spare, s.country, ink, back, onExit)
+                if (s.stage == Stage.ON || s.stage == Stage.OFF && (!firstRun || spare.isNotEmpty())) ExitSwitch(exit, spare, s.country, warpCountry, onWarpCountry, ink, back, onExit)
             }
             Column(Modifier.padding(horizontal = 28.dp).padding(top = 8.dp, bottom = 12.dp)) {
                 Link(stringResource(R.string.apps), apps, ink, onApps)
@@ -137,14 +137,14 @@ private fun RowScope.TwoLines(title: String, note: String, ink: Color) = Column(
 /** AGAIN on mobile data that lets nothing through. */
 private val UiState.mobileHint get() = (hint || stuck) && cellular && spare == null
 
-private val UiState.spareFailed get() = if (spare == Exit.OPERA) R.string.fail_opera else R.string.fail_psiphon
+private val UiState.spareFailed get() = R.string.fail_psiphon
 
 @Composable
 private fun words(s: UiState): Pair<String, String> = when (s.stage) {
     Stage.OFF -> stringResource(R.string.off) to stringResource(if (s.revoked) R.string.off_revoked else R.string.off_text)
     Stage.SCAN -> stringResource(R.string.scan) to stringResource(R.string.scan_text, s.done, s.total, s.working)
     Stage.TRY -> stringResource(R.string.trying) to if (s.exiting) stringResource(R.string.try_exit)
-        else if (s.spare != null) stringResource(if (s.spare == Exit.OPERA) R.string.try_opera else R.string.try_psiphon)
+        else if (s.spare != null) stringResource(R.string.try_psiphon)
         else if (s.stuck) stringResource(R.string.try_stuck)
         else if (s.known) stringResource(R.string.try_known) else when (s.attempt) {
         0 -> stringResource(R.string.try_account)
@@ -208,7 +208,7 @@ private fun ColumnScope.Below(s: UiState, ink: Color, firstRun: Boolean, onImpor
         openMobile()
     }
     @Composable fun spareHint() {
-        line(R.string.fail_opera_hint)
+        line(R.string.fail_psiphon_hint)
         BigButton(stringResource(R.string.noexit_cloudflare)) { onCloudflare() }
     }
     when (s.stage) {

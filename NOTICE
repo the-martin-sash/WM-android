@@ -12,7 +12,7 @@ SlipNet (AGPL-3.0), and changed in December 2026:
 Programs and libraries inside the APK:
   usque (github.com/Diniboy1123/usque), MIT, commit 671805c with tools/usque/patch
   opera-proxy (github.com/Alexey71/opera-proxy, a fork of Snawoot's), MIT,
-      commit a5cbe68 with tools/opera/trames.patch
+      commit a5cbe68 with tools/opera/trames.patch; used only to register a WARP account
   psiphon-tunnel-core (github.com/Psiphon-Labs/psiphon-tunnel-core), GPL-3.0,
       commit 515c936 with tools/psiphon/wm.patch; it runs as a program of its own
   amneziawg-go (github.com/amnezia-vpn/amneziawg-go), MIT, inside awg-helper, with

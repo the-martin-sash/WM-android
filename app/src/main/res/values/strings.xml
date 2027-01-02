@@ -216,8 +216,6 @@
     <string name="exit_seen">Sites see: %1$s</string>
     <string name="exit_cf_note">The quickest, an address of your country</string>
     <string name="exit_warp_note">Another country, calls work</string>
-    <string name="exit_opera_note">Europe, without calls and games</string>
-    <string name="exit_eu">Europe</string>
     <string name="noexit_cloudflare">Go back to WARP</string>
     <string name="donate_short">Support</string>
     <string name="donate">Support through CloudTips</string>
@@ -247,15 +245,10 @@
     <string name="import_same">This account is in use already</string>
     <string name="try_known">Trying the way that worked the last time</string>
     <string name="try_stuck">It used to connect here, now the mobile network does not answer</string>
-    <string name="try_opera">Opening the way through Opera</string>
     <string name="stuck_hint">Turn mobile data off and on again. I try the other ways meanwhile.</string>
     <string name="again_stuck">The mobile network does not answer.</string>
     <string name="nonet_back">Now turn mobile data on again, and I will connect at once</string>
-    <string name="fail_opera">Opera\'s servers do not answer on this network</string>
-    <string name="fail_opera_hint">I keep trying. You can also go back to WARP.</string>
     <string name="set_more">More</string>
-    <string name="set_opera">Opera mode</string>
-    <string name="set_opera_note">A spare way for when WARP is blocked. Without calls and games</string>
     <string name="set_psiphon">Psiphon mode</string>
     <string name="set_psiphon_note">Without WARP, slow to connect. Psiphon sees your address and keeps statistics</string>
     <string name="psi_check">Check of Psiphon</string>
@@ -278,4 +271,13 @@
     <string name="psi_sec">%1$d s</string>
     <string name="psi_wifi">Wi-Fi</string>
     <string name="psi_mobile">mobile data</string>
+    <string name="done">Done</string>
+    <string name="warp2_pick">Exit country: %1$s</string>
+    <string name="warp2_auto_word">automatic</string>
+    <string name="warp2_title">Exit country for WARP²</string>
+    <string name="warp2_sub">If its gateway does not answer, WM picks another itself</string>
+    <string name="warp2_auto">Automatically</string>
+    <string name="warp2_auto_note">The fastest gateway</string>
+    <string name="warp2_fast">Fast</string>
+    <string name="warp2_slow">Slower</string>
 </resources>

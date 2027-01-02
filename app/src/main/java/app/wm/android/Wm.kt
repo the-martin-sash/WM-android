@@ -83,7 +83,6 @@ class App : Application() {
         super.onCreate()
         killLeftovers()
         app.wm.android.ui.AccountFile.clear(this)
-        Store(this).migrate()
         Updater.init(this)
         Wm.note("WM ${BuildConfig.VERSION_NAME}, Android ${Build.VERSION.RELEASE}, ${Build.SUPPORTED_ABIS.firstOrNull()}")
     }

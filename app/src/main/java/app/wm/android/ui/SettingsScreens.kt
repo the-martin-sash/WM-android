@@ -175,7 +175,7 @@ fun LicenseScreen(store: Store, back: () -> Unit, reconnect: () -> Unit, remove:
 }
 
 @Composable
-fun SettingsScreen(store: Store, found: Update?, openUpdate: () -> Unit, account: Boolean, spare: Boolean, go: (Screen) -> Unit, scan: () -> Unit, newAccount: () -> Unit, import: () -> Unit, opera: Boolean, onOpera: (Boolean) -> Unit, psiphon: Boolean, onPsiphon: (Boolean) -> Unit) {
+fun SettingsScreen(store: Store, found: Update?, openUpdate: () -> Unit, account: Boolean, spare: Boolean, go: (Screen) -> Unit, scan: () -> Unit, newAccount: () -> Unit, import: () -> Unit, psiphon: Boolean, onPsiphon: (Boolean) -> Unit) {
     val c = LocalContext.current
     var ask by rememberSaveable { mutableStateOf(false) }
     Page(stringResource(R.string.settings), { go(Screen.MAIN) }) {
@@ -202,7 +202,6 @@ fun SettingsScreen(store: Store, found: Update?, openUpdate: () -> Unit, account
             Text(stringResource(R.string.set_way, "${w.transport}, ${w.endpoint}"), Modifier.padding(top = 12.dp), Quiet, style = Small)
         }
         Head(R.string.set_more)
-        Toggle(stringResource(R.string.set_opera), stringResource(R.string.set_opera_note), opera, onOpera)
         Toggle(stringResource(R.string.set_psiphon), stringResource(R.string.set_psiphon_note), psiphon, onPsiphon)
         Item(stringResource(R.string.psi_check), stringResource(R.string.psi_check_note), stringResource(R.string.open)) { go(Screen.PSIPHON) }
         store.psiphonLast?.let { Text(stringResource(R.string.psi_last, it), Modifier.padding(top = 12.dp), Quiet, style = Small) }

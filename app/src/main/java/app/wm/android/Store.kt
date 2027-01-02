@@ -59,18 +59,9 @@ class Store(context: Context) {
         get() = p.getString("inner", null)?.let { Vault.open(it) }?.let { AwgAccount.parseOrNull(it) }
         set(v) = p.edit(commit = true) { if (v == null) remove("inner") else putString("inner", Vault.seal(v.toText())) }
     var exit: Exit
-        get() = p.getString("exit", null).let { s -> Exit.entries.firstOrNull { it.name == s } ?: if (s in OLD_OPERA) Exit.OPERA else Exit.CLOUDFLARE }
+        get() = p.getString("exit", null).let { s -> Exit.entries.firstOrNull { it.name == s } ?: Exit.CLOUDFLARE }
         set(v) = p.edit { putString("exit", v.name) }
-    /** The button "Opera" on the main screen: a spare way, hidden unless asked for. */
-    var opera: Boolean
-        get() = p.getBoolean("opera", false)
-        set(v) = p.edit { putBoolean("opera", v) }
-    /** How Opera's servers were reached the last time, see [app.wm.core.Opera.open]. */
-    var operaRoad: String?
-        get() = p.getString("opera_road", null)
-        set(v) = p.edit { putString("opera_road", v) }
-
-    /** The button "Psiphon", the other spare way. */
+    /** The button "Psiphon" on the main screen: a spare way, hidden unless asked for. */
     var psiphon: Boolean
         get() = p.getBoolean("psiphon", false)
         set(v) = p.edit { putBoolean("psiphon", v) }
@@ -78,15 +69,15 @@ class Store(context: Context) {
     /** Psiphon's wrappings that the check found working on [network], the quickest first. */
     fun wraps(network: String): List<Wrap> = p.getString("wraps:$network", null).orEmpty().split(",").mapNotNull { n -> Wrap.entries.firstOrNull { it.name == n } }
     fun setWraps(network: String, l: List<Wrap>) = p.edit { putString("wraps:$network", l.joinToString(",") { it.name }) }
+    /** The country the user chose for WARP² (its gateway is preferred); null = WM picks the fastest. */
+    var warpCountry: String?
+        get() = p.getString("warp_country", null)
+        set(v) = p.edit { if (v == null) remove("warp_country") else putString("warp_country", v) }
+
     /** Wrapping and country of the last connection through Psiphon, for the settings. */
     var psiphonLast: String?
         get() = p.getString("psiphon_last", null)
         set(v) = p.edit { putString("psiphon_last", v) }
-
-    /** Up to 0.7.0 the button was there for all: those who have Opera chosen keep it. */
-    fun migrate() {
-        if (!p.contains("opera")) opera = exit == Exit.OPERA
-    }
 
     /** The MASQUE device for the quick exit. */
     var quick: Account?
@@ -250,8 +241,6 @@ class Store(context: Context) {
 
     companion object {
         const val DAY = 24 * 3600_000L
-        /** Opera's regions in 0.7.0 and its test builds. */
-        private val OLD_OPERA = setOf("EUROPE", "AMERICA", "ASIA")
         private const val BUILD = BuildConfig.VERSION_NAME + "/" + BuildConfig.TEST_BUILD + "\n"
     }
 }

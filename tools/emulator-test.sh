@@ -328,30 +328,17 @@ if [ $ROOT = 1 ]; then
   ok "a killed exit comes back" 'wait_for ON 90'; sleep 2
   ok "still abroad" '[ "$(where)" = "$W" ]'
 fi
-# Opera: hidden until the settings show it, then a way of its own, without WARP
+# WARP²: the Opera mode is gone; an exit country can be chosen
+tap "$(t Настройки Settings)"; sleep 2
 adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
-ok "the Opera button is hidden" '! adb shell cat /sdcard/u.xml | grep -q "text=\"Opera\""'
-tap "$(t Настройки Settings)"; sleep 2; reach "$(t 'Режим Opera' 'Opera mode')"; sleep 1; shot opera-setting
+ok "the Opera mode is gone from settings" '! adb shell cat /sdcard/u.xml | grep -qE "Режим Opera|Opera mode"'
 adb shell input keyevent BACK; sleep 2
-go_out Opera
-ok "Opera connects without WARP" 'wait_for ON 150 && [ "$(chosen)" = OPERA ]'; sleep 8; shot on-opera
-ok "no WARP under it" '[ "$(core)" = 0 ]'
-# Opera's free servers refuse a connection now and then
-for i in 1 2 3; do O="$(trace "" 8)"; echo "$O" | grep -q "^ip=" && break; sleep 3; done; echo "$O" | grep -E "^(HTTP|ip|loc|warp)|nc:"
-ok "names and traffic go through Opera" 'echo "$O" | grep -q "^ip=77\.111\."'
-[ "$API" -ge 30 ] && ok "UDP does not leave past Opera" '[ "$(udp)" -lt 13 ]'
-if [ $ROOT = 1 ]; then
-  LIB="$(adb shell pm path $P | tr -d '\r' | sed -n 's/^package:\(.*\)\/base.apk$/\1/p' | head -1)/lib/x86_64/libopera.so"
-  adb shell su 0 chmod 000 "$LIB"; adb shell 'su 0 kill -9 $(pidof libopera.so)'
-  ok "tells that Opera is gone" 'wait_for AGAIN 60'; sleep 4; shot opera-gone
-  ok "nothing goes around it meanwhile" '! trace | grep -q "^ip="'
-  tap "$(t 'Вернуться на WARP' 'Go back to WARP')"; sleep 2
-  adb shell su 0 chmod 755 "$LIB"
-  ok "WARP after Opera" 'wait_for ON 60 && [ "$(chosen)" = CLOUDFLARE ]'
-  go_out Opera; wait_for ON 150
-fi
-tap "$(t Настройки Settings)"; sleep 2; reach "$(t 'Режим Opera' 'Opera mode')"; sleep 2; adb shell input keyevent BACK; sleep 1
-ok "hiding Opera moves to WARP inside WARP" 'wait_for ON 120 && [ "$(chosen)" = WARP ]'; shot opera-hidden
+tap "$(t 'Страна выхода' 'Exit country')"; sleep 2; shot warp2-country
+tap "$(t Германия Germany)"; sleep 1; tap "$(t Готово Done)"; sleep 2
+ok "connects with a chosen country" 'wait_for ON 150 && [ "$(chosen)" = WARP ]'; sleep 4; say "chose DE, sites see $(where)"
+tap "$(t 'Страна выхода' 'Exit country')"; sleep 2; tap "$(t Автоматически Automatically)"; sleep 1; tap "$(t Готово Done)"; sleep 2
+ok "back to automatic country" 'wait_for ON 120 && [ "$(chosen)" = WARP ]'
+
 # Psiphon: the mode, and the check that tries its wrappings one by one
 tap "$(t Настройки Settings)"; sleep 2; reach "$(t 'Режим Psiphon' 'Psiphon mode')"; sleep 1; shot psiphon-setting
 adb shell input keyevent BACK; sleep 2; go_out Psiphon; sleep 5; shot psiphon-try; T0=$(date +%s)

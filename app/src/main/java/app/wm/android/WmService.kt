@@ -249,7 +249,7 @@ class WmService : VpnService() {
                             base = net
                             if (stuckOn != net.network) stuckOn = null
                             kind = store.exit
-                            val t = when (kind) { Exit.OPERA -> opera(); Exit.PSIPHON -> psiphon(net); else -> connect(net) }
+                            val t = if (kind == Exit.PSIPHON) psiphon(net) else connect(net)
                             if (t == null) {
                                 if (!failed) { failed = true; fails = 1 }
                                 // mobile data off and on is worth a try here as well
@@ -367,24 +367,6 @@ class WmService : VpnService() {
             showBusy(UiState(Stage.TRY, known = true))
             return open(way) { Tunnel.open(env, account, way, store.postQuantum && !classicInstead, 7_000, round, entry) }?.also {
                 store.remember(net.key, listOf(way) + remembered.filter { w -> w != way })
-            }
-        }
-
-        /** Everything through Opera's servers, straight from the phone: for the time when WARP is blocked. */
-        private fun opera(): Tunnel? {
-            synchronized(this) { scanAsked = false }
-            showBusy(UiState(Stage.TRY, spare = Exit.OPERA))
-            return try {
-                if (!free(socks)) newSocks()
-                val (t, road) = Opera.open(env, store.operaRoad, round, socks)
-                store.operaRoad = road
-                t
-            } catch (e: Cancelled) {
-                throw e
-            } catch (e: Exception) {
-                round.check()
-                Wm.note("Opera: ${e.message}")
-                null
             }
         }
 
@@ -562,7 +544,7 @@ class WmService : VpnService() {
 
         private fun openExit(t: Tunnel): Tunnel {
             home = home ?: t.place()
-            val ready = Nat64.alive(t, Nat64.order(store.gateway, home?.country))
+            val ready = Nat64.alive(t, Nat64.order(store.gateway, home?.country, store.warpCountry))
             round.check()
             Wm.note("WARP inside WARP: we are at $home, gateways: ${ready.joinToString { it.country }.ifEmpty { "none" }}")
             quick(t, ready)?.let { return it }

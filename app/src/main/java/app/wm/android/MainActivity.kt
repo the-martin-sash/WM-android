@@ -87,11 +87,11 @@ class MainActivity : ComponentActivity() {
                 store.exit = e
                 if (Wm.state.value.stage != Stage.OFF) connect()
             }
-            var opera by remember { mutableStateOf(store.opera) }
-            fun showOpera(on: Boolean) {
-                opera = on
-                store.opera = on
-                if (!on && exit == Exit.OPERA) go(Exit.WARP)
+            var warpCountry by remember { mutableStateOf(store.warpCountry) }
+            fun pickCountry(cc: String?) {
+                warpCountry = cc
+                store.warpCountry = cc
+                if (exit == Exit.WARP && Wm.state.value.stage != Stage.OFF) connect()
             }
             var psiphon by remember { mutableStateOf(store.psiphon) }
             fun showPsiphon(on: Boolean) {
@@ -125,7 +125,7 @@ class MainActivity : ComponentActivity() {
                 when (screen) {
                     Screen.MAIN -> MainScreen(
                         state, !hasAccount, appsSummary(remember(screen, resumed, state.stage) { AppsRule.of(this, store) }), pause, found?.name?.takeIf { it != skipped }, { openUpdate(Screen.MAIN) }, ::press, { screen = Screen.SETTINGS }, ::pickFile,
-                        onApps = { screen = Screen.APPS }, exit = exit, spare = listOfNotNull(Exit.OPERA.takeIf { opera }, Exit.PSIPHON.takeIf { psiphon }), onExit = ::go, onPause = { pause = it; store.pause = it },
+                        onApps = { screen = Screen.APPS }, exit = exit, spare = listOfNotNull(Exit.PSIPHON.takeIf { psiphon }), warpCountry = warpCountry, onWarpCountry = ::pickCountry, onExit = ::go, onPause = { pause = it; store.pause = it },
                         onAuto = { store.backToAuto(); connect() }, onDonate = { donate(this) }
                     )
                     Screen.APPS -> AppsScreen(store, ::leaveApps)
@@ -140,7 +140,7 @@ class MainActivity : ComponentActivity() {
                         store, found, { openUpdate(Screen.SETTINGS) }, hasAccount, store.spare != null, { screen = it },
                         scan = { store.backToAuto(); screen = Screen.MAIN; connect(scan = true) },
                         newAccount = { store.account = null; store.spareTriedAt = 0; hasAccount = false; screen = Screen.MAIN; connect() },
-                        import = ::pickFile, opera = opera, onOpera = ::showOpera, psiphon = psiphon, onPsiphon = ::showPsiphon
+                        import = ::pickFile, psiphon = psiphon, onPsiphon = ::showPsiphon
                     )
                     Screen.SNI -> SniScreen(store, { screen = Screen.SETTINGS }) { screen = Screen.MAIN; connect() }
                     Screen.KEYS -> KeysScreen(store, { screen = Screen.SETTINGS }) { screen = Screen.MAIN; connect() }
