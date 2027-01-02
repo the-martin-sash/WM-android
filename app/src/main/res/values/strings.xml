@@ -278,4 +278,5 @@
     <string name="psi_sec">%1$d s</string>
     <string name="psi_wifi">Wi-Fi</string>
     <string name="psi_mobile">mobile data</string>
+    <string name="psi_closed">no settings</string>
 </resources>

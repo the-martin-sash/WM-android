@@ -277,4 +277,5 @@
     <string name="psi_sec">%1$d с</string>
     <string name="psi_wifi">Wi-Fi</string>
     <string name="psi_mobile">мобильная сеть</string>
+    <string name="psi_closed">нет настроек</string>
 </resources>

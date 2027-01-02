@@ -37,7 +37,11 @@ reach() { # the same lower on a long page
     adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml > /tmp/u.xml
     grep -qF "text=\"$1\"" /tmp/u.xml && break
     adb shell input swipe 500 1400 500 700 500; sleep 2
-  done; tap "$1"
+  done
+  # at the very edge a tap lands on Android's own buttons
+  y="$(tr '>' '\n' < /tmp/u.xml | grep -F "text=\"$1\"" | head -1 | grep -oE '\]\[[0-9]+,[0-9]+' | cut -d, -f2)"
+  [ "${y:-0}" -gt 1700 ] && { adb shell input swipe 500 1200 500 800 500; sleep 2; }
+  tap "$1"
 }
 trace_as() { # the same as another app, by its uid (needs root)
   printf '%s\n' "(printf 'GET /cdn-cgi/trace HTTP/1.0\r\nHost: www.cloudflare.com\r\n\r\n'; sleep 4) | nc www.cloudflare.com 80" > /tmp/t.sh
@@ -361,7 +365,8 @@ tap "$(t Настройки Settings)"; sleep 2; reach "$(t 'Проверка Ps
 tap "$(t Начать Start)"; sleep 40; shot psiphon-running
 ok "the check turns WM off" '[ -z "$(state)" ] || [ "$(state)" = OFF ]'
 ok "its core runs" '[ -n "$(adb shell pidof libpsiphon.so)" ]'
-sleep 100; tap "$(t Остановить Stop)"; sleep 4; shot psiphon-stopped
+for i in $(seq 1 60); do adb shell pidof libpsiphon.so >/dev/null || sleep 2; adb shell pidof libpsiphon.so >/dev/null || break; sleep 5; done; shot psiphon-done
+adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml | grep -q "text=\"$(t Остановить Stop)\"" && tap "$(t Остановить Stop)"; sleep 4
 ok "the check leaves no core behind" '[ -z "$(adb shell pidof libpsiphon.so)" ]'
 adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 1; adb shell input tap $LOGO; wait_for ON 60
 go_out WARP

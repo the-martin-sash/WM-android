@@ -57,6 +57,7 @@ fun PsiphonScreen(back: () -> Unit, start: () -> Unit) {
                     r == null -> if (w == s.now) stringResource(R.string.psi_now) else if (running) stringResource(R.string.psi_wait) else ""
                     r.works -> stringResource(R.string.psi_sec, (r.ms / 1000).toInt())
                     r.noServers -> stringResource(R.string.psi_none)
+                    r.noSettings -> stringResource(R.string.psi_closed)
                     else -> stringResource(R.string.psi_no)
                 }
                 Text(text, color = if (r?.works == true) Green else if (w == s.now) Ink else Quiet, style = style)

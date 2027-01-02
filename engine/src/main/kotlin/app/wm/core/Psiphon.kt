@@ -45,7 +45,6 @@ class Psiphon(private val env: Env, private val dir: File, private val servers: 
         @Volatile var listProblem: String? = null
         val tried = java.util.TreeMap<String, Int>()
         val failures = HashMap<String, Int>()
-        var onNone: () -> Unit = {}
 
         override fun invoke(line: String) {
             val n = parse(line) ?: return
@@ -54,10 +53,7 @@ class Psiphon(private val env: Env, private val dir: File, private val servers: 
                 "ActiveTunnel" -> protocol = d["protocol"] as? String
                 "ConnectedServerRegion" -> region = d["serverRegion"] as? String
                 "ConnectingServer" -> (d["protocol"] as? String)?.let { synchronized(this) { tried[it] = (tried[it] ?: 0) + 1 } }
-                "CandidateServers" -> {
-                    servers = maxOf(servers, (d["count"] as? Number)?.toInt() ?: 0)
-                    if (servers == 0) onNone()
-                }
+                "CandidateServers" -> servers = maxOf(servers, (d["count"] as? Number)?.toInt() ?: 0)
                 "Info", "Warning", "Error" -> {
                     val m = d["message"] as? String ?: return
                     if ("server list" in m && ("rror" in m || "fail" in m)) listProblem = m.takeLast(200)
@@ -66,6 +62,8 @@ class Psiphon(private val env: Env, private val dir: File, private val servers: 
             }
         }
 
+        val untried: Boolean get() = synchronized(this) { tried.isEmpty() }
+
         /** In a few words, for the log. */
         fun summary(): String = synchronized(this) {
             val why = failures.entries.sortedByDescending { it.value }.take(3).joinToString("; ") { "${it.key} x${it.value}" }
@@ -73,7 +71,9 @@ class Psiphon(private val env: Env, private val dir: File, private val servers: 
         }
     }
 
-    class NoServers : Exception("no servers for it")
+    class NoServers : Exception("no servers")
+    /** There are servers, but the core has not tried one: it lacks settings that Psiphon gives out itself, for Conduit say. */
+    class NoSettings : Exception("the core has no settings for it")
 
     /** A working tunnel, how the core reached it and the time it took. */
     class Link(val tunnel: Tunnel, val protocol: String, val region: String?, val ms: Long)
@@ -88,9 +88,12 @@ class Psiphon(private val env: Env, private val dir: File, private val servers: 
         fun passed() = (System.nanoTime() - from) / 1_000_000
         val ear = Ear()
         val own = Cancel()
-        var none = false
-        // the list may still be on its way: half a minute for it
-        ear.onNone = { if (passed() > NO_SERVERS_MS && !none) { none = true; own.cancel() } }
+        // nothing to try is no reason to wait for minutes, but the list may still be on its way
+        val idleNow = java.util.concurrent.atomic.AtomicBoolean()
+        Thread({
+            try { own.sleep(IDLE_MS) } catch (_: Exception) { return@Thread }
+            if (wraps.size == 1 && ear.untried) { idleNow.set(true); own.cancel() }
+        }, "psiphon-idle").apply { isDaemon = true }.start()
         val config = env.secretFile(config(dir, wraps, first, network, socks.port, fresh))
         try {
             return cancel.guard({ own.cancel() }) {
@@ -103,6 +106,7 @@ class Psiphon(private val env: Env, private val dir: File, private val servers: 
                         if (t.check(10_000) != null) {
                             // told a moment after "connected"
                             for (k in 0 until 40) if (ear.protocol == null || ear.region == null) own.sleep(50)
+                            own.check()
                             return@guard Link(t, ear.protocol ?: "?", ear.region, passed())
                         }
                         own.sleep(1_000)
@@ -116,16 +120,17 @@ class Psiphon(private val env: Env, private val dir: File, private val servers: 
         } catch (e: Exception) {
             cancel.check()
             env.log("Psiphon, ${if (wraps.size == 1) wraps[0].title else "all wrappings"}: ${ear.summary()}")
-            if (none) throw NoServers()
+            if (idleNow.get()) throw if (ear.servers > 0) NoSettings() else NoServers()
             if (e is CoreFailed && "connected, but" !in e.message.orEmpty()) throw CoreFailed(if (passed() >= timeoutMs) "no connection in ${timeoutMs / 1000} s" else e.message!!, false)
             throw e
         } finally {
+            own.cancel()
             config.delete()
         }
     }
 
     /** What came of one wrapping; [ms] < 0: it did not connect, and [why]. */
-    class Result(val wrap: Wrap, val ms: Long, val noServers: Boolean = false, val why: String = "", val region: String? = null, val kbits: Long = 0, val telegram: Boolean = false, val youtube: Boolean = false) {
+    class Result(val wrap: Wrap, val ms: Long, val noServers: Boolean = false, val noSettings: Boolean = false, val why: String = "", val region: String? = null, val kbits: Long = 0, val telegram: Boolean = false, val youtube: Boolean = false) {
         val works get() = ms >= 0
         override fun toString() = wrap.title + ": " + if (!works) why
             else "connected in ${ms / 1000} s, server in ${region ?: "?"}, $kbits kbit/s, Telegram ${if (telegram) "yes" else "no"}, YouTube ${if (youtube) "yes" else "no"}"
@@ -138,7 +143,9 @@ class Psiphon(private val env: Env, private val dir: File, private val servers: 
             val d = Dialers.socks(l.tunnel.socks)
             val telegram = Reach.telegram(d)
             val youtube = Reach.youtube(d)
-            val speed = Http.speed(Scanner.SPEED_HOST, "/__down?bytes=5000000", d, 6_000) * 8 / 1000
+            // Cloudflare turns some of Psiphon's addresses away
+            var speed = Http.speed(Scanner.SPEED_HOST, "/__down?bytes=5000000", d, 6_000) * 8 / 1000
+            if (speed == 0L) speed = Http.speed("dl.google.com", "/android/repository/platform-tools-latest-linux.zip", d, 6_000) * 8 / 1000
             cancel.check()
             Result(wrap, l.ms, region = l.region, kbits = speed, telegram = telegram, youtube = youtube)
         } finally {
@@ -147,7 +154,9 @@ class Psiphon(private val env: Env, private val dir: File, private val servers: 
     } catch (e: Cancelled) {
         throw e
     } catch (e: NoServers) {
-        Result(wrap, -1, noServers = true, why = "no servers")
+        Result(wrap, -1, noServers = true, why = e.message!!)
+    } catch (e: NoSettings) {
+        Result(wrap, -1, noSettings = true, why = e.message!!)
     } catch (e: Exception) {
         cancel.check()
         Result(wrap, -1, why = e.message ?: e.toString())
@@ -155,7 +164,7 @@ class Psiphon(private val env: Env, private val dir: File, private val servers: 
 
     companion object {
         private val NOWHERE = Way(true, "0.0.0.0", 443, "")
-        private const val NO_SERVERS_MS = 30_000L
+        private const val IDLE_MS = 45_000L
         private const val READY = "\"data\":{\"count\":1},\"noticeType\":\"Tunnels\""
         private const val LOST = "\"data\":{\"count\":0},\"noticeType\":\"Tunnels\""
 
