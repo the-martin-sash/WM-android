@@ -2,7 +2,7 @@ package app.wm.core
 
 import java.io.File
 
-/** A way Psiphon hides its SSH; [protocols]: its own names for it. */
+/** A way Psiphon hides its SSH; [protocols]: its own names for it. TapDance is missing: the core itself refuses it by now. */
 enum class Wrap(val title: String, vararg val protocols: String) {
     OSSH("OSSH", "OSSH"),
     TLS("TLS-OSSH", "TLS-OSSH"),
@@ -22,7 +22,6 @@ enum class Wrap(val title: String, vararg val protocols: String) {
         "INPROXY-WEBRTC-FRONTED-MEEK-OSSH", "INPROXY-WEBRTC-FRONTED-MEEK-HTTP-OSSH", "INPROXY-WEBRTC-FRONTED-MEEK-QUIC-OSSH"
     ),
     CONJURE("Conjure", "CONJURE-OSSH"),
-    TAPDANCE("TapDance", "TAPDANCE-OSSH"),
     LIGHT("LIGHT, TLS / QUIC", "LIGHT-TLS-TLS-SSH", "LIGHT-TLS-QUIC-SSH", "LIGHT-QUIC-TLS-SSH", "LIGHT-QUIC-QUIC-SSH");
 
     companion object {

@@ -24,7 +24,7 @@ gofmt -l psiphon/wm.go psiphon/socksProxy.go | (! grep .)
 # the very Go they test it with: parts of it reach into Go's own TLS
 GOTOOLCHAIN="$(sed -n 's/^toolchain //p' go.mod)"
 export GOTOOLCHAIN GOFLAGS=-mod=vendor
-TAGS=PSIPHON_ENABLE_REFRACTION_NETWORKING # TapDance and Conjure
+TAGS=PSIPHON_ENABLE_REFRACTION_NETWORKING # Conjure
 build() { # abi goarch clang [goarm]
   mkdir -p "$JNI/$1"
   CGO_ENABLED=1 GOOS=android GOARCH="$2" GOARM="${4:-}" CC="$CC_DIR/$3-clang" \
