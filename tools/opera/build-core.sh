@@ -3,7 +3,8 @@
 # Snawoot/opera-proxy) from a pinned commit as a static Linux executable per
 # ABI and place it into jniLibs as libopera.so, next to the other cores.
 # trames.patch: a login for the local proxy, HTTP or SOCKS, a ready marker, and the start of
-# a tunnelled stream is no longer lost when it comes with the CONNECT answer.
+# a tunnelled stream is no longer lost when it comes with the CONNECT answer,
+# the last list of servers is kept for the time when Opera refuses it (801).
 set -euo pipefail
 OPERA_COMMIT="a5cbe687c4aef91b412838186ff0b1770d87de99"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

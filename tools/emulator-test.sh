@@ -132,7 +132,8 @@ if [ "$API" -ge 30 ]; then
   ok "the switch works during a drop" has_tun
   adb shell cmd connectivity airplane-mode disable
   ok "connects after it" 'wait_for ON 90'
-  ok "traffic goes through WARP after it" 'trace | grep -q "warp=on"'
+  for i in 1 2 3; do trace > /tmp/c; grep -q "warp=on" /tmp/c && break; say "request $i: $(head -c 300 /tmp/c)"; log | tail -3; sleep 2; done
+  ok "traffic goes through WARP after it" 'grep -q "warp=on" /tmp/c'
   adb shell input tap $LOGO; sleep 3
 fi
 # --- torrent clients go around the tunnel by themselves
@@ -199,7 +200,9 @@ if [ $ROOT = 1 ] && [ "$API" -ge 30 ]; then
   block -I
   adb shell input tap $LOGO; sleep 3; shot mobile-known; sleep 13; shot mobile-stuck
   # the logo moves, and a dump needs a screen that stands still: the button is where the picture shows it
-  say "on the screen: $(state)"
+  adb shell svc data disable; ok "mobile data off in the middle of it" 'wait_for NONET 30'; sleep 1; shot mobile-back
+  ok "asks to turn mobile data on again" 'screen | grep -qE "включите мобильные данные обратно|turn mobile data on again"'
+  adb shell svc data enable
   ok "AmneziaWG on stuck mobile data" 'wait_for ON 240'
   log | grep -E "HTTP/|AmneziaWG|Mobile" | tail -12
   adb shell svc data disable; ok "sees that mobile data is off" 'wait_for NONET 30'; sleep 1; shot mobile-off

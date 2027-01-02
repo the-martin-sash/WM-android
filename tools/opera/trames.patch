@@ -70,7 +70,7 @@ index 1240093..66a6963 100644
  		reply := statute.RepHostUnreachable
  		msg := err.Error()
 diff --git a/main.go b/main.go
-index 396d9d2..4edcd75 100644
+index 396d9d2..f617bf4 100644
 --- a/main.go
 +++ b/main.go
 @@ -1058,6 +1058,7 @@ func run() int {
@@ -97,6 +97,50 @@ index 396d9d2..4edcd75 100644
  		go func() {
  			errChan <- http.ListenAndServe(args.bindAddress, h)
  		}()
+@@ -1445,9 +1448,33 @@ func discoverCountryWithContext(parent context.Context, args *CLIArgs, seclient
+ 		aggregated = appendUniqueProxies(aggregated, res, seen)
+ 	}
+ 	sortProxyEntries(aggregated)
++	saveServers(os.Getenv("WM_SERVERS"), countryCode, aggregated)
+ 	return aggregated, nil
+ }
+ 
++// saveServers keeps the list for the time when the API answers 801, as it does
++// to a second request a moment after the first. An error is no matter: the list
++// is a spare one.
++func saveServers(filename, countryCode string, entries []se.SEIPEntry) {
++	if filename == "" || len(entries) == 0 {
++		return
++	}
++	var b strings.Builder
++	b.WriteString("country_code,ip_address,port\n")
++	for _, e := range entries {
++		ports := e.Ports
++		if len(ports) == 0 {
++			ports = []uint16{443}
++		}
++		for _, p := range ports {
++			fmt.Fprintf(&b, "%s,%s,%d\n", countryCode, e.IP, p)
++		}
++	}
++	if os.WriteFile(filename+".new", []byte(b.String()), 0o600) == nil {
++		_ = os.Rename(filename+".new", filename)
++	}
++}
++
+ func discoverCountry(ctx context.Context, args *CLIArgs, seclient *se.SEClient, logger *clog.CondLogger, countryCode string) ([]se.SEIPEntry, error) {
+ 	return discoverCountryWithContext(ctx, args, seclient, logger, countryCode)
+ }
+@@ -1557,6 +1584,9 @@ func discoverCSVPathForFallback(args *CLIArgs) string {
+ 	if args.discoverCSV != "" {
+ 		return args.discoverCSV
+ 	}
++	if saved := os.Getenv("WM_SERVERS"); saved != "" {
++		return saved
++	}
+ 	return DefaultDiscoverCSVFallback
+ }
+ 
 diff --git a/trames.go b/trames.go
 new file mode 100644
 index 0000000..f687c7a
@@ -136,4 +180,31 @@ index 0000000..f687c7a
 +// tramesReady tells the app that Opera's servers were found, whatever -verbosity is.
 +func tramesReady() {
 +	fmt.Fprintln(os.Stderr, "READY opera-proxy")
++}
+diff --git a/wm_servers_test.go b/wm_servers_test.go
+new file mode 100644
+index 0000000..78f3292
+--- /dev/null
++++ b/wm_servers_test.go
+@@ -0,0 +1,21 @@
++package main
++
++import (
++	"path/filepath"
++	"testing"
++
++	se "github.com/Alexey71/opera-proxy/seclient"
++)
++
++func TestSavedServersAreReadBack(t *testing.T) {
++	name := filepath.Join(t.TempDir(), "servers.csv")
++	saveServers(name, "EU", nil)
++	if _, err := loadProxyEntriesFromCSV(name, "EU", false, true, nil); err == nil {
++		t.Fatal("an empty list was saved")
++	}
++	saveServers(name, "EU", []se.SEIPEntry{{IP: "77.111.247.1", Ports: []uint16{443}}, {IP: "77.111.247.2"}})
++	got, err := loadProxyEntriesFromCSV(name, "EU", false, true, nil)
++	if err != nil || len(got) != 2 {
++		t.Fatalf("%v, %v", got, err)
++	}
 +}

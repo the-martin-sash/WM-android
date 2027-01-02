@@ -300,7 +300,9 @@ object Opera {
         )
         if (socksMode) args.add(0, "-socks-mode")
         args += if (r.api != null) listOf("-api-address", r.api) else listOf("-bootstrap-dns", DNS)
-        return Core.start(env, Core.OPERA, args, mapOf("TRAMES_PROXY_AUTH" to "${s.username}:${s.password}"), "READY opera-proxy", 30_000, cancel)
+        // Opera gives its list once and refuses it a moment later: the last one is kept beside WM's own files (tools/opera/trames.patch)
+        val vars = mapOf("TRAMES_PROXY_AUTH" to "${s.username}:${s.password}", "WM_SERVERS" to java.io.File(env.workDir.absoluteFile.parentFile, "opera-servers.csv").path)
+        return Core.start(env, Core.OPERA, args, vars, "READY opera-proxy", 30_000, cancel)
     }
 
     /** Runs [block] with a dialer through Opera; the proxy is stopped afterwards. */
