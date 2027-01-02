@@ -24,12 +24,22 @@ jobs:
           path: |
             app/src/main/jniLibs
             tools/psiphon/host
-          key: cores-${{ hashFiles('tools/usque/**', 'tools/opera/**', 'tools/awg/**', 'awg-helper/**', 'tools/psiphon/build-core.sh', 'tools/psiphon/wm.patch') }}
+          key: cores-${{ hashFiles('tools/usque/**', 'tools/opera/**', 'tools/awg/**', 'awg-helper/**', 'tools/psiphon/build-core.sh', 'tools/psiphon/wm.patch', 'tools/tor/**') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/setup-go@v5
         with: { go-version: stable, cache: false }
       - if: steps.cache.outputs.cache-hit != 'true'
-        run: bash tools/usque/build-core.sh && bash tools/opera/build-core.sh && bash tools/awg/build-core.sh && bash tools/psiphon/build-core.sh
+        name: Cargo cache for the Tor core
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            tools/tor/wmtor/target
+          key: cargo-tor-${{ hashFiles('tools/tor/wmtor/Cargo.lock', 'tools/tor/wmtor/src/**') }}
+          restore-keys: cargo-tor-
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: bash tools/usque/build-core.sh && bash tools/opera/build-core.sh && bash tools/awg/build-core.sh && bash tools/psiphon/build-core.sh && bash tools/tor/snowflake.sh && bash tools/tor/build-core.sh
       - uses: actions/upload-artifact@v4
         with: { name: cores, path: app/src/main/jniLibs, retention-days: 3 }
       - uses: actions/upload-artifact@v4
@@ -105,7 +115,7 @@ jobs:
           BT="$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)"
           for f in out/*.apk; do "$BT/apksigner" verify --print-certs "$f" | grep -E 'DN|SHA-256' | head -2; done
           unzip -l out/WM-*-universal.apk | grep -E 'lib/.*\.so'
-          for abi in arm64-v8a armeabi-v7a x86_64; do for l in usque opera awg psiphon hev-socks5-tunnel hev-tunnel-jni; do
+          for abi in arm64-v8a armeabi-v7a x86_64; do for l in usque opera awg psiphon tor snowflake hev-socks5-tunnel hev-tunnel-jni; do
             unzip -l out/WM-*-universal.apk | grep -q "lib/$abi/lib$l.so" || { echo "no $l for $abi"; exit 1; }
           done; done
           (cd out && sha256sum *.apk > SHA256SUMS.txt)

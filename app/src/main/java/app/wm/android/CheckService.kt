@@ -127,6 +127,13 @@ class CheckService : Service() {
             return Psiphon(env, File(c.noBackupFilesDir, "psiphon"), list)
         }
 
+        /** Tor's core (wmtor) with its own Arti files and the Snowflake transport from the APK. */
+        fun tor(c: Context): Tor {
+            val bin = File(c.applicationInfo.nativeLibraryDir)
+            val env = Env(bin, File(c.noBackupFilesDir, "core"), Wm::note)
+            return Tor(env, File(c.noBackupFilesDir, "tor"), File(bin, Core.SNOWFLAKE))
+        }
+
         /** As Psiphon names networks: what worked is remembered for each. */
         fun networkId(n: NetInfo) = if (n.cellular) "MOBILE-" + n.key.removePrefix("cell-") else if (n.key == "wifi") "WIFI" else "WIRED"
     }

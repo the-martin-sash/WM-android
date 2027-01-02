@@ -7,7 +7,7 @@ SlipNet (AGPL-3.0), and changed in December 2026:
           registration requests, the MASQUE scanner, starting the core programs
   awg-helper: the AmneziaWG program, without listening to routes; QuicInitial, the WARP scanner for it
   app:    Hev and hev_jni.c, account encryption with the Android Keystore
-  tools:  build scripts and patches for usque and opera-proxy
+  tools:  build scripts and patches for usque, opera-proxy and the Tor core
 
 Programs and libraries inside the APK:
   usque (github.com/Diniboy1123/usque), MIT, commit 671805c with tools/usque/patch
@@ -15,6 +15,11 @@ Programs and libraries inside the APK:
       commit a5cbe68 with tools/opera/trames.patch; used only to register a WARP account
   psiphon-tunnel-core (github.com/Psiphon-Labs/psiphon-tunnel-core), GPL-3.0,
       commit 515c936 with tools/psiphon/wm.patch; it runs as a program of its own
+  Arti (gitlab.torproject.org/tpo/core/arti), Tor in Rust, MIT or Apache-2.0;
+      tools/tor/wmtor (libtor.so) is a small SOCKS5 front built on arti-client, the
+      last-resort Tor exit; it runs as a program of its own
+  Snowflake client (gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/snowflake),
+      BSD-3-Clause, v2.11.0 (libsnowflake.so); the pluggable transport Tor reaches the network with
   amneziawg-go (github.com/amnezia-vpn/amneziawg-go), MIT, inside awg-helper, with
       gVisor (Apache License 2.0) and the Go x/ packages (BSD)
   hev-socks5-tunnel, hev-task-system (heiher), MIT; lwIP, BSD; libyaml, MIT;
@@ -25,4 +30,4 @@ Their licence texts are in the folder licenses and in LICENSES.txt beside every 
 
 WARP API requests follow ViRb3/wgcf (MIT). The idea of cutting the ClientHello
 comes from ByeDPI. WARP is a trademark of Cloudflare; WM is not connected with it,
-nor with Opera or Psiphon.
+nor with Opera, Psiphon, Tor or the Tor Project.

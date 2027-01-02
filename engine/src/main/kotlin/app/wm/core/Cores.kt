@@ -80,6 +80,8 @@ class Core private constructor(private val name: String, private val process: Pr
         const val OPERA = "libopera.so"
         const val AWG = "libawg.so"
         const val PSIPHON = "libpsiphon.so"
+        const val TOR = "libtor.so"
+        const val SNOWFLAKE = "libsnowflake.so"
         private val ANSI = Regex("\u001B\\[[0-9;]*m")
 
         /** Starts [binary]; returns it once it is ready. Throws with its last message otherwise. */

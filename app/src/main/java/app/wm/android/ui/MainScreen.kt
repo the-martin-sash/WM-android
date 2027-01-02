@@ -137,14 +137,14 @@ private fun RowScope.TwoLines(title: String, note: String, ink: Color) = Column(
 /** AGAIN on mobile data that lets nothing through. */
 private val UiState.mobileHint get() = (hint || stuck) && cellular && spare == null
 
-private val UiState.spareFailed get() = R.string.fail_psiphon
+private val UiState.spareFailed get() = if (spare == Exit.TOR) R.string.fail_tor else R.string.fail_psiphon
 
 @Composable
 private fun words(s: UiState): Pair<String, String> = when (s.stage) {
     Stage.OFF -> stringResource(R.string.off) to stringResource(if (s.revoked) R.string.off_revoked else R.string.off_text)
     Stage.SCAN -> stringResource(R.string.scan) to stringResource(R.string.scan_text, s.done, s.total, s.working)
     Stage.TRY -> stringResource(R.string.trying) to if (s.exiting) stringResource(R.string.try_exit)
-        else if (s.spare != null) stringResource(R.string.try_psiphon)
+        else if (s.spare != null) stringResource(if (s.spare == Exit.TOR) R.string.try_tor else R.string.try_psiphon)
         else if (s.stuck) stringResource(R.string.try_stuck)
         else if (s.known) stringResource(R.string.try_known) else when (s.attempt) {
         0 -> stringResource(R.string.try_account)
@@ -208,7 +208,7 @@ private fun ColumnScope.Below(s: UiState, ink: Color, firstRun: Boolean, onImpor
         openMobile()
     }
     @Composable fun spareHint() {
-        line(R.string.fail_psiphon_hint)
+        line(if (s.spare == Exit.TOR) R.string.fail_tor_hint else R.string.fail_psiphon_hint)
         BigButton(stringResource(R.string.noexit_cloudflare)) { onCloudflare() }
     }
     when (s.stage) {

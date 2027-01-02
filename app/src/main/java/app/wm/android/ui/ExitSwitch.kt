@@ -70,7 +70,7 @@ fun ExitSwitch(exit: Exit, spare: List<Exit>, country: String?, warpCountry: Str
                 append("WARP")
                 withStyle(SpanStyle(fontSize = 12.sp, baselineShift = BaselineShift(.45f))) { append("2") }
             }, exit == Exit.WARP, stringResource(R.string.exit_warp_spoken)) { pick(Exit.WARP) }
-            for (e in spare) part(AnnotatedString("Psiphon"), exit == e) { pick(e) }
+            for (e in spare) part(AnnotatedString(if (e == Exit.TOR) "Tor" else "Psiphon"), exit == e) { pick(e) }
         }
         val seen = country?.let { stringResource(R.string.exit_seen, land(it)) }
         if (exit == Exit.WARP) {
@@ -90,6 +90,7 @@ fun ExitSwitch(exit: Exit, spare: List<Exit>, country: String?, warpCountry: Str
         } else {
             val note = when (exit) {
                 Exit.PSIPHON -> seen ?: stringResource(R.string.exit_psiphon_note)
+                Exit.TOR -> seen ?: stringResource(R.string.exit_tor_note)
                 else -> seen ?: stringResource(R.string.exit_cf_note)
             }
             Text(note, Modifier.heightIn(min = 40.dp).wrapContentHeight().padding(horizontal = 8.dp), ink, style = Small, textAlign = TextAlign.Center)

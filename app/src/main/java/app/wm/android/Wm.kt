@@ -92,7 +92,7 @@ class App : Application() {
         val dir = applicationInfo.nativeLibraryDir
         java.io.File("/proc").list()?.mapNotNull { it.toIntOrNull() }?.forEach { pid ->
             val cmd = try { java.io.File("/proc/$pid/cmdline").readText() } catch (_: Exception) { return@forEach }
-            if (cmd.startsWith(dir) || cmd.startsWith("/data/app/") && cmd.contains(packageName) && (cmd.contains("libusque.so") || cmd.contains("libopera.so") || cmd.contains("libpsiphon.so") || cmd.contains("libawg.so")))
+            if (cmd.startsWith(dir) || cmd.startsWith("/data/app/") && cmd.contains(packageName) && (cmd.contains("libusque.so") || cmd.contains("libopera.so") || cmd.contains("libpsiphon.so") || cmd.contains("libawg.so") || cmd.contains("libtor.so") || cmd.contains("libsnowflake.so")))
                 android.os.Process.killProcess(pid)
         }
         java.io.File(noBackupFilesDir, "core").listFiles()?.forEach { it.delete() }

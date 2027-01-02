@@ -65,6 +65,14 @@ class Store(context: Context) {
     var psiphon: Boolean
         get() = p.getBoolean("psiphon", false)
         set(v) = p.edit { putBoolean("psiphon", v) }
+    /** The button "Tor" on the main screen: the last-resort way over Snowflake, off unless asked for. */
+    var tor: Boolean
+        get() = p.getBoolean("tor", false)
+        set(v) = p.edit { putBoolean("tor", v) }
+    /** What the last check of Tor found, for the settings. */
+    var torLast: String?
+        get() = p.getString("tor_last", null)
+        set(v) = p.edit { putString("tor_last", v) }
 
     /** Psiphon's wrappings that the check found working on [network], the quickest first. */
     fun wraps(network: String): List<Wrap> = p.getString("wraps:$network", null).orEmpty().split(",").mapNotNull { n -> Wrap.entries.firstOrNull { it.name == n } }

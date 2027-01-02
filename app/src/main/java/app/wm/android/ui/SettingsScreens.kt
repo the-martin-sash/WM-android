@@ -42,7 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-enum class Screen { MAIN, SETTINGS, SNI, KEYS, LOG, ABOUT, APPS, PROTOCOL, ADDRESS, SCANNER, LICENSE, UPDATE, SHARE, PSIPHON }
+enum class Screen { MAIN, SETTINGS, SNI, KEYS, LOG, ABOUT, APPS, PROTOCOL, ADDRESS, SCANNER, LICENSE, UPDATE, SHARE, PSIPHON, TORCHECK }
 
 @Composable
 internal fun Page(title: String, back: () -> Unit, bottom: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
@@ -175,7 +175,7 @@ fun LicenseScreen(store: Store, back: () -> Unit, reconnect: () -> Unit, remove:
 }
 
 @Composable
-fun SettingsScreen(store: Store, found: Update?, openUpdate: () -> Unit, account: Boolean, spare: Boolean, go: (Screen) -> Unit, scan: () -> Unit, newAccount: () -> Unit, import: () -> Unit, psiphon: Boolean, onPsiphon: (Boolean) -> Unit) {
+fun SettingsScreen(store: Store, found: Update?, openUpdate: () -> Unit, account: Boolean, spare: Boolean, go: (Screen) -> Unit, scan: () -> Unit, newAccount: () -> Unit, import: () -> Unit, tor: Boolean, onTor: (Boolean) -> Unit) {
     val c = LocalContext.current
     var ask by rememberSaveable { mutableStateOf(false) }
     Page(stringResource(R.string.settings), { go(Screen.MAIN) }) {
@@ -202,9 +202,9 @@ fun SettingsScreen(store: Store, found: Update?, openUpdate: () -> Unit, account
             Text(stringResource(R.string.set_way, "${w.transport}, ${w.endpoint}"), Modifier.padding(top = 12.dp), Quiet, style = Small)
         }
         Head(R.string.set_more)
-        Toggle(stringResource(R.string.set_psiphon), stringResource(R.string.set_psiphon_note), psiphon, onPsiphon)
-        Item(stringResource(R.string.psi_check), stringResource(R.string.psi_check_note), stringResource(R.string.open)) { go(Screen.PSIPHON) }
-        store.psiphonLast?.let { Text(stringResource(R.string.psi_last, it), Modifier.padding(top = 12.dp), Quiet, style = Small) }
+        Toggle(stringResource(R.string.set_tor), stringResource(R.string.set_tor_note), tor, onTor)
+        Item(stringResource(R.string.tor_check), stringResource(R.string.tor_check_note), stringResource(R.string.open)) { go(Screen.TORCHECK) }
+        store.torLast?.let { Text(stringResource(R.string.tor_last, it), Modifier.padding(top = 12.dp), Quiet, style = Small) }
         Head(R.string.set_account)
         Item(stringResource(R.string.set_license), value = stringResource(if (store.license == null) R.string.license_none else R.string.license_is)) { go(Screen.LICENSE) }
         Item(stringResource(R.string.set_new_account), stringResource(when { !account -> R.string.set_no_account; spare -> R.string.set_have_both; else -> R.string.set_have_account })) { ask = true }

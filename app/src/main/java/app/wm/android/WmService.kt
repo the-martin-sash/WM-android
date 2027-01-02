@@ -249,7 +249,7 @@ class WmService : VpnService() {
                             base = net
                             if (stuckOn != net.network) stuckOn = null
                             kind = store.exit
-                            val t = if (kind == Exit.PSIPHON) psiphon(net) else connect(net)
+                            val t = when (kind) { Exit.PSIPHON -> psiphon(net); Exit.TOR -> tor(net); else -> connect(net) }
                             if (t == null) {
                                 if (!failed) { failed = true; fails = 1 }
                                 // mobile data off and on is worth a try here as well
@@ -389,6 +389,25 @@ class WmService : VpnService() {
             } catch (e: Exception) {
                 round.check()
                 Wm.note("Psiphon: ${e.message}")
+                null
+            }
+        }
+
+        /** The same through Tor over Snowflake: the last resort, slow, no UDP. */
+        private fun tor(net: NetInfo): Tunnel? {
+            synchronized(this) { scanAsked = false }
+            showBusy(UiState(Stage.TRY, spare = Exit.TOR, since = SystemClock.elapsedRealtime()))
+            return try {
+                if (!free(socks)) newSocks()
+                val l = CheckService.tor(this@WmService).open(Mode.entries.toList(), 3 * 60_000, round, socks)
+                store.torLast = "${l.mode.title}, ${l.ms / 1000} s"
+                Wm.note("Tor: connected, ${l.mode.title}, ${l.ms / 1000} s")
+                l.tunnel
+            } catch (e: Cancelled) {
+                throw e
+            } catch (e: Exception) {
+                round.check()
+                Wm.note("Tor: ${e.message}")
                 null
             }
         }

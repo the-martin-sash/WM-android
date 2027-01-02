@@ -51,6 +51,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         store = Store(this)
+        // Psiphon is kept in the code but hidden for now: no one stays on it
+        if (store.exit == Exit.PSIPHON) store.exit = Exit.CLOUDFLARE
         if (savedInstanceState == null) {
             updateAsked = intent.getBooleanExtra(UPDATE, false)
             opened(intent)
@@ -93,11 +95,11 @@ class MainActivity : ComponentActivity() {
                 store.warpCountry = cc
                 if (exit == Exit.WARP && Wm.state.value.stage != Stage.OFF) connect()
             }
-            var psiphon by remember { mutableStateOf(store.psiphon) }
-            fun showPsiphon(on: Boolean) {
-                psiphon = on
-                store.psiphon = on
-                if (!on && exit == Exit.PSIPHON) go(Exit.WARP)
+            var tor by remember { mutableStateOf(store.tor) }
+            fun showTor(on: Boolean) {
+                tor = on
+                store.tor = on
+                if (!on && exit == Exit.TOR) go(Exit.WARP)
             }
             fun leaveApps() {
                 screen = Screen.MAIN
@@ -125,7 +127,7 @@ class MainActivity : ComponentActivity() {
                 when (screen) {
                     Screen.MAIN -> MainScreen(
                         state, !hasAccount, appsSummary(remember(screen, resumed, state.stage) { AppsRule.of(this, store) }), pause, found?.name?.takeIf { it != skipped }, { openUpdate(Screen.MAIN) }, ::press, { screen = Screen.SETTINGS }, ::pickFile,
-                        onApps = { screen = Screen.APPS }, exit = exit, spare = listOfNotNull(Exit.PSIPHON.takeIf { psiphon }), warpCountry = warpCountry, onWarpCountry = ::pickCountry, onExit = ::go, onPause = { pause = it; store.pause = it },
+                        onApps = { screen = Screen.APPS }, exit = exit, spare = listOfNotNull(Exit.TOR.takeIf { tor }), warpCountry = warpCountry, onWarpCountry = ::pickCountry, onExit = ::go, onPause = { pause = it; store.pause = it },
                         onAuto = { store.backToAuto(); connect() }, onDonate = { donate(this) }
                     )
                     Screen.APPS -> AppsScreen(store, ::leaveApps)
@@ -140,7 +142,7 @@ class MainActivity : ComponentActivity() {
                         store, found, { openUpdate(Screen.SETTINGS) }, hasAccount, store.spare != null, { screen = it },
                         scan = { store.backToAuto(); screen = Screen.MAIN; connect(scan = true) },
                         newAccount = { store.account = null; store.spareTriedAt = 0; hasAccount = false; screen = Screen.MAIN; connect() },
-                        import = ::pickFile, psiphon = psiphon, onPsiphon = ::showPsiphon
+                        import = ::pickFile, tor = tor, onTor = ::showTor
                     )
                     Screen.SNI -> SniScreen(store, { screen = Screen.SETTINGS }) { screen = Screen.MAIN; connect() }
                     Screen.KEYS -> KeysScreen(store, { screen = Screen.SETTINGS }) { screen = Screen.MAIN; connect() }
@@ -165,6 +167,10 @@ class MainActivity : ComponentActivity() {
                     Screen.PSIPHON -> PsiphonScreen({ screen = Screen.SETTINGS }) {
                         if (Wm.state.value.stage != Stage.OFF) Wm.send(this, WmService.STOP)
                         CheckService.start(this)
+                    }
+                    Screen.TORCHECK -> TorScreen({ screen = Screen.SETTINGS }) {
+                        if (Wm.state.value.stage != Stage.OFF) Wm.send(this, WmService.STOP)
+                        TorCheckService.start(this)
                     }
                     Screen.LOG -> LogScreen { screen = Screen.SETTINGS }
                     Screen.ABOUT -> AboutScreen { screen = Screen.SETTINGS }
