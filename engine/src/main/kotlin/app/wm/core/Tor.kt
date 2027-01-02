@@ -55,6 +55,9 @@ class Tor(private val env: Env, private val dir: File, private val pt: File) {
         val done = java.util.concurrent.atomic.AtomicBoolean()
         val moved = java.util.concurrent.atomic.AtomicLong(from)
         var shown = ""
+        // With the lists of relays still fresh the core is ready before it has reached anybody
+        var online = false
+        val warnings = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
         Thread({
             try {
                 while (!done.get()) {
@@ -67,27 +70,29 @@ class Tor(private val env: Env, private val dir: File, private val pt: File) {
             return cancel.guard({ own.cancel() }) {
                 val core = Core.start(
                     env, Core.TOR,
-                    listOf("${socks.host}:${socks.port}", mode.arg, File(dir, "cache").absolutePath, File(dir, "state").absolutePath, pt.absolutePath),
+                    listOf("${socks.host}:${socks.port}", mode.arg, File(dir, "cache").absolutePath, File(dir, "state-${mode.arg}").absolutePath, pt.absolutePath),
                     mapOf("WM_PROXY_AUTH" to "${socks.username}:${socks.password}", "WM_COUNTRY" to country.orEmpty()),
                     "WMTOR READY", timeoutMs, own
                 ) { line ->
                     if (PROGRESS in line) {
                         moved.set(System.nanoTime())
                         val step = line.substringAfter(PROGRESS)
+                        if ("connecting successfully" in step) online = true
                         if (step != shown) { shown = step; env.log("Tor: ${step.take(160)}") }
-                    }
+                    } else if ("WARN" in line && warnings.size < 12 && warnings.add(line.replace(Regex("\\d+"), "#").take(80))) env.log("Tor:${line.take(260)}")
                 }
                 done.set(true)
                 val t = Tunnel(NOWHERE, socks, core, "")
                 try {
                     // a request takes its time, a cancelled one need not
                     cancel.guard({ Thread { t.stop() }.start() }) {
-                        for (i in 0..2) {
+                        for (i in 0..4) {
                             if (t.check(WAIT_MS) != null) return@guard true
                             cancel.sleep(1_000)
                         }
                         false
                     }.also { cancel.check(); if (it) return@guard Link(t, mode, (System.nanoTime() - from) / 1_000_000) }
+                    if (!online) throw CoreFailed("no way to Tor (${core.lastLine()})", false)
                     throw NoExit("connected, but no answer (${t.lastError}; ${core.lastLine()})")
                 } catch (e: Exception) {
                     t.stop()

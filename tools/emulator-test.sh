@@ -335,7 +335,7 @@ ok "the Opera mode is gone from settings" '! adb shell cat /sdcard/u.xml | grep 
 adb shell input keyevent BACK; sleep 2
 tap "$(t 'Страна выхода' 'Exit country')"; sleep 2; shot warp2-country
 tap "$(t Германия Germany)"; sleep 3  # picking applies and closes the sheet
-ok "connects with a chosen country" 'wait_for ON 150 && [ "$(chosen)" = WARP ]'; sleep 4; say "chose DE, sites see $(where)"
+ok "connects with a chosen country" 'wait_for ON 150 && [ "$(chosen)" = WARP ]'; sleep 4; say "chose DE, sites see $(where)"; log | grep "gateways:" | tail -2
 tap "$(t 'Страна выхода' 'Exit country')"; sleep 2; tap "$(t Автоматически Automatically)"; sleep 3
 ok "back to automatic country" 'wait_for ON 120 && [ "$(chosen)" = WARP ]'
 
@@ -358,10 +358,11 @@ if [ $ROOT = 1 ]; then
   # Cloudflare's addresses for WARP; over IPv6 nothing at all
   NETS="162.159.192.0/22 162.159.196.0/22 188.114.96.0/22"
   for n in $NETS; do adb shell iptables -w -I OUTPUT -d $n -j DROP; done; adb shell ip6tables -w -I OUTPUT -j DROP
-  adb shell input tap $LOGO; ok "a blocked WARP fails" 'wait_for FAIL 400'; sleep 2; shot tor-offer
-  ok "the notification offers Tor" 'adb shell dumpsys notification --noredact | grep -A60 "pkg=$P" | grep -qE "попробовать через Tor|to try Tor"'
   # the logo moves here, and a dump needs a screen that stands still
-  adb shell settings put global animator_duration_scale 0; sleep 2
+  adb shell settings put global animator_duration_scale 0; sleep 1; adb shell am start -S -W -n $P/.MainActivity >/dev/null; sleep 4
+  adb shell input tap $LOGO; sleep 66; shot tor-offer
+  ok "a minute without WARP brings the offer of Tor" '[ "$(state)" != ON ] && page | grep -qE "Попробовать через Tor|Try Tor"'
+  ok "the notification has it too" 'adb shell dumpsys notification --noredact | grep -qE "попробовать через Tor|to try Tor"'
   reach "$(t 'Попробовать через Tor' 'Try Tor')"; sleep 4; shot tor-try
   ok "the offer chooses Tor" '[ "$(chosen)" = TOR ]'
   adb shell settings put global animator_duration_scale 1

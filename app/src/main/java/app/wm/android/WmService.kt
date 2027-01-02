@@ -156,6 +156,8 @@ class WmService : VpnService() {
         /** The way that worked here the last time. */
         private var expected: Way? = null
         private var classicInstead = false
+        /** Since when it has been trying (elapsedRealtime), 0 = it is connected. */
+        @Volatile private var tryingSince = 0L
         private var lastScan = 0L
         private var lastNet = ""
         private var rejected = 0
@@ -170,7 +172,15 @@ class WmService : VpnService() {
         @Volatile private var nextLook = 0L
         @Volatile private var better: Way? = null
 
+        /** A minute without success shows on the screen, also while nothing else changes there. */
+        private fun trying() {
+            val at = SystemClock.elapsedRealtime()
+            tryingSince = at
+            main.postDelayed({ if (session === this && tryingSince == at) Wm.state.value.let { publish(it, it) } }, SLOW_MS + 200)
+        }
+
         fun start() {
+            trying()
             show(UiState(Stage.TRY))
             Thread({ run() }, "wm-session").start()
         }
@@ -193,6 +203,7 @@ class WmService : VpnService() {
             failed = false
             stuckOn = null
             classicInstead = false
+            trying()
             round.cancel()
         }
 
@@ -214,7 +225,8 @@ class WmService : VpnService() {
 
         private fun publish(old: UiState, s: UiState) {
             val lost = everOn && s.stage != Stage.ON
-            val now = s.copy(paused = lost && tun != null, direct = lost && tun == null)
+            val now = s.copy(paused = lost && tun != null, direct = lost && tun == null,
+                slow = tryingSince != 0L && SystemClock.elapsedRealtime() - tryingSince > SLOW_MS)
             Wm.set(now)
             if (old.stage != now.stage || old.direct != now.direct || old.paused != now.paused || old.offerTor != now.offerTor) {
                 getSystemService(NotificationManager::class.java).notify(NOTE_ID, notification(now))
@@ -264,6 +276,7 @@ class WmService : VpnService() {
                             if (net.cellular) store.mobile = net.network.networkHandle
                             val why = try { hold(t) } finally { lost() }
                             Wm.note("Link lost: $why")
+                            trying()
                             lostAt = SystemClock.elapsedRealtime()
                             showBusy(UiState(Stage.AGAIN))
                         } catch (_: Cancelled) {
@@ -272,6 +285,7 @@ class WmService : VpnService() {
                             if (!end.cancelled && base != null && watch.current?.network != base?.network) {
                                 failed = false
                                 if (watch.current != null) stuckOn = null
+                                trying()
                                 showBusy(UiState(Stage.TRY))
                                 end.sleep(1_000) // let the new network settle
                             }
@@ -643,6 +657,7 @@ class WmService : VpnService() {
             Wm.socks = t.socks
             everOn = true
             failed = false
+            tryingSince = 0
             show(UiState(Stage.ON, since = SystemClock.elapsedRealtime(), classicInstead = classicInstead, awg = t.way.awg, manual = !store.plan().masque))
             lookAtCountry(x)
             better = null
@@ -940,6 +955,7 @@ class WmService : VpnService() {
         /** With the pause off: how long the apps wait before they go around the tunnel. */
         private const val PATIENCE_MS = 10_000L
         private const val LOOK_MS = 15 * 60_000L
+        private const val SLOW_MS = 60_000L
         private const val SPARE_AFTER_MS = 15_000L
         private const val CHANNEL = "state"
         private const val NOTE_ID = 1

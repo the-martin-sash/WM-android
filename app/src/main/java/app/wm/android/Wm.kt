@@ -49,10 +49,17 @@ data class UiState(
     /** ON: two letters of the country the sites see, once it is known. */
     val country: String? = null,
     /** OFF: another VPN app took over. */
-    val revoked: Boolean = false
+    val revoked: Boolean = false,
+    /** It has been trying for a minute by now. */
+    val slow: Boolean = false
 ) {
-    /** Neither WARP nor WARP² got through in a whole round: Tor is worth a try. */
-    val offerTor get() = spare == null && (stage == Stage.FAIL || stage == Stage.AGAIN && hint)
+    /** WARP does not get through, or not for a minute at least: Tor is worth a try meanwhile. */
+    val offerTor get() = spare == null && !exiting && when (stage) {
+        Stage.FAIL -> true
+        Stage.AGAIN -> hint || slow
+        Stage.TRY, Stage.SCAN -> slow
+        else -> false
+    }
 }
 
 /** The state and the log shared by the service and the screens. */
